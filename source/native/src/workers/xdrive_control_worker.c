@@ -231,7 +231,7 @@ static void most_request(const char *host, unsigned port, const char *mode, unsi
     while (diag_running && !(up=diag_link_up(&link)) && link.most_usable && bd_mono_ms()<until)
         poll(0,0,50);
     if (up) {
-        if (diag_link_on_most(&link)) puts(reading?"Experimental MOST status (read-only).":"Experimental MOST control.");
+        if (diag_link_on_most(&link)) fprintf(stderr,"%s\n",reading?"Experimental MOST status (read-only).":"Experimental MOST control.");
         /* Keep upstream HSFZ status discovery, including the unknown-module VIP read. */
         status_link=diag_link_on_most(&link) ? &link : 0;
         control(link.fd,mode,value);

@@ -37,7 +37,8 @@ class XDriveMostStatusTest(unittest.TestCase):
         for mode, label in [('xdrive-awd', 'AWD'), ('xdrive-rwd', 'RWD')]:
             with self.subTest(mode=mode):
                 result = self.run_worker(mode)
-                self.assertEqual(result.stdout, f'Experimental MOST status (read-only).\nTransfer case reports {label}.\n')
+                self.assertEqual(result.stdout, f'Transfer case reports {label}.\n')
+                self.assertIn('Experimental MOST status (read-only).', result.stderr)
                 self.assertEqual(re.findall(r'FAKE-XDRIVE ecu=(\w+) q=(\w+)', result.stderr),
                                  [('29', '22F150'), ('29', '22DBE1'), ('19', '22F150'), ('19', '224002')])
                 self.assert_closed(result)
@@ -46,6 +47,8 @@ class XDriveMostStatusTest(unittest.TestCase):
         for mode in ('xdrive-refused', 'xdrive-silent', 'xdrive-short', 'xdrive-mismatch', 'xdrive-off', 'xdrive-unknown'):
             with self.subTest(mode=mode):
                 result = self.run_worker(mode)
+                self.assertTrue(result.stdout.strip(), result.stderr)
+                self.assertNotIn('Experimental MOST', result.stdout)
                 self.assertNotIn('Transfer case reports AWD', result.stdout)
                 self.assertNotIn('Transfer case reports RWD', result.stdout)
                 self.assert_closed(result)
