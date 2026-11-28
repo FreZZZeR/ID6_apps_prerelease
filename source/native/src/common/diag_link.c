@@ -217,7 +217,14 @@ int diag_link_reserve_oneshot(struct diag_link *l) {
 static int open_most(struct diag_link *l) {
     enum most_open_rc rc;
     unsigned gauge_port=l->cfg.kind==DIAG_LOOP ? gauge_most_port(l->cfg.dsi_name) : 0;
-    if (gauge_port) {
+    if (l->xdrive_status || l->xdrive_control) {
+        /* Hold HUD arbitration until teardown; the one-shot also holds the diagnostic lease. */
+        l->gauge_most_lock=gauge_bind(GAUGE_MOST_PORT);
+        if (l->gauge_most_lock<0) {
+            if (errno==EADDRINUSE) gauge_request_most();
+            return -1;
+        }
+    } else if (gauge_port) {
         int arbitration;
         l->gauge_most_lock=gauge_bind(gauge_port);
         if (l->gauge_most_lock<0) return -1;
@@ -322,7 +329,33 @@ void diag_link_end(struct diag_link *l,int complete) {
     l->transaction_io_failed=0;
 }
 
-/* Only DME 0x12 has been seen through the tunnel. A loop worker normally leases each request; a
+/* Stock 0F0B also addresses VCM; DSC/LMV/EGS routing remains experimental and explicitly scoped. */
+static int xdrive_status_read(unsigned ecu, const unsigned char *uds, unsigned n) {
+    unsigned did;
+    if (n!=3 || uds[0]!=0x22) return 0;
+    did=(unsigned)uds[1]<<8 | uds[2];
+    return (ecu==0x29 && (did==0xf150 || did==0xdbe1)) ||
+           (ecu==0x19 && (did==0xf150 || did==0x4002 || did==0xdb32));
+}
+
+static int xdrive_control_request(struct diag_link *l, unsigned ecu, const unsigned char *uds, unsigned n) {
+    if (xdrive_status_read(ecu,uds,n)) return 1;
+    if (n==3 && uds[0]==0x22) {
+        unsigned did=(unsigned)uds[1]<<8 | uds[2];
+        if (ecu==0x18) return did==0xf150 || did==0x4306 || did==0xda27;
+        if (ecu==0x12) return did==0xf150 || did==0xf190 || did==0xf303;
+    }
+    if (ecu==0x12 && ((n==4 && !memcmp(uds,"\x2c\x03\xf3\x03",4)) ||
+        (n==12 && !memcmp(uds,"\x2c\x01\xf3\x03\x59\x55\x01\x02\x4c\x14\x01\x02",12)))) return 1;
+    if (ecu==0x29 && n==4 && !memcmp(uds,"\x2e\xdb\xe1",3) && uds[3]<=1) {
+        int armed=l->xdrive_write_once;
+        l->xdrive_write_once=0; /* Consume before I/O, including timeout or disconnect. */
+        return diag_running && armed==(int)uds[3]+1 && bd_mono_ms()<=l->xdrive_write_until;
+    }
+    return 0;
+}
+
+/* Only DME is enabled by default. A loop worker normally leases each request; a
  * multi-request sequence or one-shot keeps its existing lease until end or shutdown. */
 static int most_request_link(struct diag_link *l, unsigned ecu, const unsigned char *uds, unsigned n,
                              const unsigned char *prefix, unsigned pn, unsigned char *reply, unsigned cap,
@@ -331,12 +364,13 @@ static int most_request_link(struct diag_link *l, unsigned ecu, const unsigned c
     enum most_rc rc;
     int lock = -1;
     if (l->lost) return -1;
-    if (!diag_running || ecu != MOST_ECU_DME || n == 0 || n > 16) return -3;
+    if (!diag_running || n == 0 || n > 16 ||
+        (ecu != MOST_ECU_DME && !l->xdrive_control && !(l->xdrive_status && xdrive_status_read(ecu,uds,n)))) return -3;
     if (l->cfg.kind == DIAG_LOOP && !l->transaction) {
         pause_until(l->most_yield_until);   /* a yield does not count against the 300 ms */
         if ((lock = take_lease(LOOP_LEASE_WAIT_MS)) < 0) return -3;
     }
-    rc = most_request_wait(MOST_ECU_DME, uds, n, reply, cap, &len,
+    rc = most_request_wait((uint8_t)ecu, uds, n, reply, cap, &len,
                            timeout_ms > MOST_WAIT_MIN_MS ? timeout_ms : MOST_WAIT_MIN_MS);
     /* F303 replies do not identify their definition. A late reply must never become a new sample. */
     if (rc == MOST_CLOSED || (rc == MOST_TIMEOUT &&
@@ -359,6 +393,8 @@ int diag_link_request(struct diag_link *l, unsigned ecu, const unsigned char *ud
                       unsigned timeout_ms, unsigned *negative) {
     int rc;
     *negative = 0;
+    if (l->xdrive_status && !xdrive_status_read(ecu,uds,n)) return -3;
+    if (l->xdrive_control && !xdrive_control_request(l,ecu,uds,n)) return -3;
     if (l->on_most) return most_request_link(l, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative);
     if (l->fd < 0) return -1;
     rc=diag_hsfz_exchange(l->fd, ecu, uds, n, prefix, pn, reply, cap, timeout_ms, negative);

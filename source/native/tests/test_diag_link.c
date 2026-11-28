@@ -1053,6 +1053,80 @@ static int run(const char *name, void (*fn)(void))
 
 #define RUN(fn) (++tests, bad += run(#fn, fn))
 
+static void test_xdrive_status_policy_is_read_only_and_opt_in(void) {
+    struct diag_link l;
+    unsigned negative;
+    unsigned char reply[64];
+    const unsigned char ident[]={0x22,0xf1,0x50}, ack[]={0x62,0xf1,0x50};
+    const unsigned char write_mode[]={0x2e,0xdb,0xe1,0};
+    const unsigned char wrong_did[]={0x22,0xf1,0x90};
+    const unsigned char dynamic[]={0x2c,3,0xf3,3};
+    const unsigned char session[]={0x10,3};
+    const unsigned char *blocked[]={write_mode,wrong_did,dynamic,session};
+    const unsigned sizes[]={4,3,4,2};
+    unsigned i;
+    start(&l,"xdrive-awd",0,6801,DIAG_AUTO,DIAG_ONESHOT,0);
+    CHECK(diag_link_reserve_oneshot(&l));
+    CHECK(diag_link_up(&l));
+    CHECK(diag_link_request(&l,0x29,ident,3,ack,3,reply,sizeof reply,100,&negative)==-3);
+    CHECK(fake_dsi_req_count(2)==0);
+    l.xdrive_status=1;
+    for (i=0;i<sizeof blocked/sizeof blocked[0];++i)
+        CHECK(diag_link_request(&l,0x29,blocked[i],sizes[i],ack,3,reply,sizeof reply,100,&negative)==-3);
+    CHECK(diag_link_request(&l,0x18,ident,3,ack,3,reply,sizeof reply,100,&negative)==-3);
+    CHECK(diag_link_request(&l,0x12,ident,3,ack,3,reply,sizeof reply,100,&negative)==-3);
+    CHECK(fake_dsi_req_count(2)==0);
+    CHECK(diag_link_request(&l,0x29,ident,3,ack,3,reply,sizeof reply,100,&negative)==6);
+    CHECK(reply[4]==0x18 && reply[5]==0x60);
+    CHECK(diag_link_request(&l,0x19,ident,3,ack,3,reply,sizeof reply,100,&negative)==6);
+    CHECK(reply[4]==0x14 && reply[5]==0x80);
+    finish(&l);
+}
+
+static void test_xdrive_status_rejects_writes_on_hsfz_too(void) {
+    struct diag_link l;
+    unsigned negative;
+    unsigned char reply[64], byte;
+    const unsigned char request[]={0x2e,0xdb,0xe1,0}, ack[]={0x6e,0xdb,0xe1};
+    int fds[2];
+    CHECK(socketpair(AF_UNIX,SOCK_STREAM,0,fds)==0);
+    start(&l,0,0,6801,DIAG_HSFZ,DIAG_ONESHOT,0);
+    l.xdrive_status=1;l.fd=fds[0];
+    CHECK(diag_link_request(&l,0x29,request,4,ack,3,reply,sizeof reply,100,&negative)==-3);
+    CHECK(recv(fds[1],&byte,1,MSG_DONTWAIT)==-1 && (errno==EAGAIN || errno==EWOULDBLOCK));
+    finish(&l);
+    close(fds[1]);
+}
+
+static void test_xdrive_control_write_is_exact_fresh_and_single_use(void) {
+    struct diag_link l;
+    unsigned negative;
+    unsigned char reply[64];
+    const unsigned char request[]={0x2e,0xdb,0xe1,0}, ack[]={0x6e,0xdb,0xe1};
+    const unsigned char other_write[]={0x2e,0xdb,0xe2,0};
+    const unsigned char wrong_dynamic[]={0x2c,1,0xf3,3,0x59,0x55,1,2};
+    start(&l,"xdrive-control",0,6801,DIAG_AUTO,DIAG_ONESHOT,0);
+    l.xdrive_control=1;
+    CHECK(diag_link_reserve_oneshot(&l));
+    CHECK(diag_link_up(&l));
+    CHECK(diag_link_request(&l,0x29,request,4,ack,3,reply,sizeof reply,100,&negative)==-3);
+    l.xdrive_write_once=1;l.xdrive_write_until=bd_mono_ms()-1;
+    CHECK(diag_link_request(&l,0x29,request,4,ack,3,reply,sizeof reply,100,&negative)==-3);
+    CHECK(l.xdrive_write_once==0);
+    l.xdrive_write_once=2;l.xdrive_write_until=bd_mono_ms()+750;
+    CHECK(diag_link_request(&l,0x29,request,4,ack,3,reply,sizeof reply,100,&negative)==-3);
+    CHECK(l.xdrive_write_once==0);
+    CHECK(diag_link_request(&l,0x29,other_write,4,ack,3,reply,sizeof reply,100,&negative)==-3);
+    CHECK(diag_link_request(&l,0x12,wrong_dynamic,8,ack,3,reply,sizeof reply,100,&negative)==-3);
+    CHECK(fake_dsi_req_count(2)==0);
+    l.xdrive_write_once=1;l.xdrive_write_until=bd_mono_ms()+750;
+    CHECK(diag_link_request(&l,0x29,request,4,ack,3,reply,sizeof reply,100,&negative)==3);
+    CHECK(l.xdrive_write_once==0);
+    CHECK(diag_link_request(&l,0x29,request,4,ack,3,reply,sizeof reply,100,&negative)==-3);
+    CHECK(fake_dsi_req_count(2)==1);
+    finish(&l);
+}
+
 int main(void)
 {
     int tests = 0, bad = 0;
@@ -1094,6 +1168,9 @@ int main(void)
     RUN(test_power_engine_most_remains_available_with_aad);
     RUN(test_loop_yields_to_waiter);
     RUN(test_sigterm_during_open);
+    RUN(test_xdrive_status_policy_is_read_only_and_opt_in);
+    RUN(test_xdrive_status_rejects_writes_on_hsfz_too);
+    RUN(test_xdrive_control_write_is_exact_fresh_and_single_use);
     printf("test-diag-link: %d tests, %d failures\n", tests, bad);
     return bad != 0;
 }

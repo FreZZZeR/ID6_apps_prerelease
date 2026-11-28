@@ -11,6 +11,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
 #include <stdlib.h>
+#include <poll.h>
 #include <string.h>
 #include "most/dsi_abi.h"
 #include "fake_dme.h"
@@ -109,6 +110,79 @@ static int n57_reply(const uint8_t *q, size_t n, uint8_t *out, size_t *out_n)
     return 1;
 }
 
+static const char *xdrive_mode;
+static int xdrive_applied=-1, xdrive_defined;
+static void xdrive_send(const fake_req_t *request) {
+    const fake_write_t *w;
+    const uint8_t *p, *q;
+    uint8_t response[32]={0xf0,0x63,0x71,1,0x0f,0x0b,0,0,0};
+    uint8_t *inner=response+9;
+    unsigned ecu, did, i, size, n=3;
+    if (request->id!=2 || request->n<1) return;
+    w=&request->w[request->n-1];p=w->bytes;
+    if (w->size<10 || memcmp(p,"\x63\xf0\x31\x01\x0f\x0b",6) || p[7]!=0 || w->size!=9+p[8]) abort();
+    size=p[8];
+    q=p+9;ecu=p[6];did=(unsigned)q[1]<<8 | q[2];
+    fprintf(stderr,"FAKE-XDRIVE ecu=%02X q=",ecu);
+    for (i=0;i<size;++i) fprintf(stderr,"%02X",q[i]);
+    fputc('\n',stderr);
+    response[6]=(uint8_t)ecu;
+    memcpy(inner,"\x7f\x22\x31",3);
+    if (!strcmp(xdrive_mode,"xdrive-refused")) {
+        const uint8_t refusal[]={0xf0,0x63,0x7f,0x31,0x31};
+        fake_dme_deliver_payload(0x050,refusal,sizeof refusal);return;
+    }
+    if (!strcmp(xdrive_mode,"xdrive-silent")) return;
+    if (!strcmp(xdrive_mode,"xdrive-egs-unreachable") && ecu==0x18) return;
+    if (!strcmp(xdrive_mode,"xdrive-slow") && (ecu==0x18 || ecu==0x12)) poll(0,0,120);
+    if ((ecu==0x29 || ecu==0x19 || ecu==0x18 || ecu==0x12) && did==0xf150) {
+        memcpy(inner,"\x62\xf1\x50\x0f",4);
+        inner[4]=ecu==0x29 ? 0x18 : 0x14;inner[5]=ecu==0x29 ? 0x60 : 0x80;n=6;
+        if (!strcmp(xdrive_mode,"xdrive-unknown") && ecu==0x29) inner[5]=0x61;
+        if (ecu==0x18) { inner[4]=0x14;inner[5]=0xb0; }
+        if (ecu==0x12) { inner[3]=1;inner[4]=2;inner[5]=3; }
+        if (!strcmp(xdrive_mode,"xdrive-wrong-pin") && ecu==0x12) inner[5]=4;
+        if (!strcmp(xdrive_mode,"xdrive-wrong-egs") && ecu==0x18) inner[5]=0xb1;
+        if (!strcmp(xdrive_mode,"xdrive-wrong-lmv") && ecu==0x19) inner[5]=0x81;
+    } else if (ecu==0x29 && q[0]==0x22 && did==0xdbe1) {
+        memcpy(inner,"\x62\xdb\xe1\x01",4);n=4;
+        if (!strcmp(xdrive_mode,"xdrive-short")) n=3;
+    } else if (ecu==0x19 && did==0x4002) {
+        memcpy(inner,"\x62\x40\x02\x09\xc4\x20\x0f",7);n=7;
+        if (!strcmp(xdrive_mode,"xdrive-rwd")) inner[5]=0x70;
+        if (!strcmp(xdrive_mode,"xdrive-off")) inner[5]=0x60;
+        if (xdrive_applied>=0) inner[5]=xdrive_applied ? 0x20 : 0x70;
+        if (!strcmp(xdrive_mode,"xdrive-readback-silent") && xdrive_applied>=0) return;
+    } else if (ecu==0x12 && did==0xf190) {
+        memcpy(inner,"\x62\xf1\x90" "TEST0000000000001",20);n=20;
+    } else if (ecu==0x18 && did==0x4306) {
+        memcpy(inner,"\x62\x43\x06\x08",4);n=4;
+        if (!strcmp(xdrive_mode,"xdrive-not-park")) inner[3]=5;
+    } else if (ecu==0x18 && did==0xda27) {
+        memcpy(inner,"\x62\xda\x27\x00\x01\x00\x00\x00\x00",9);n=9;
+        if (!strcmp(xdrive_mode,"xdrive-bad-park-status")) inner[4]=0;
+    } else if (ecu==0x12 && size==4 && !memcmp(q,"\x2c\x03\xf3\x03",4)) {
+        memcpy(inner,"\x6c\x03\xf3\x03",4);n=4;xdrive_defined=0;
+    } else if (ecu==0x12 && size==12 && !memcmp(q,"\x2c\x01\xf3\x03\x59\x55\x01\x02\x4c\x14\x01\x02",12)) {
+        memcpy(inner,"\x6c\x01\xf3\x03",4);n=4;xdrive_defined=1;
+    } else if (ecu==0x12 && did==0xf303 && xdrive_defined) {
+        memcpy(inner,"\x62\xf3\x03\x06\x40\x00\x00",7);n=7;
+        if (!strcmp(xdrive_mode,"xdrive-engine-off")) inner[3]=inner[4]=0;
+        if (!strcmp(xdrive_mode,"xdrive-moving")) inner[6]=1;
+        if (!strcmp(xdrive_mode,"xdrive-short-drive")) n=6;
+    } else if (ecu==0x29 && size==4 && q[0]==0x2e && did==0xdbe1 && q[3]<=1) {
+        if (!strcmp(xdrive_mode,"xdrive-write-refused")) { memcpy(inner,"\x7f\x2e\x33",3);n=3; }
+        else {
+            if (strcmp(xdrive_mode,"xdrive-not-applied")) xdrive_applied=q[3];
+            if (!strcmp(xdrive_mode,"xdrive-write-timeout")) return;
+            memcpy(inner,"\x6e\xdb\xe1",3);n=3;
+        }
+    }
+    response[8]=(uint8_t)n;
+    if (!strcmp(xdrive_mode,"xdrive-mismatch")) response[6]^=1;
+    fake_dme_deliver_payload(0x050,response,9+n);
+}
+
 int most_fake_bind(void)
 {
     static const struct { uint16_t did; uint8_t n, b[2]; } dids[] = {
@@ -126,6 +200,12 @@ int most_fake_bind(void)
     if (!mode) return -1;
     fake_dsi_reset();
     atexit(report);
+    if (!strncmp(mode,"xdrive-",7)) {
+        xdrive_mode=mode;
+        fake_dme_start(FAKE_UP);
+        fake_dsi_set_send_hook(xdrive_send);
+        return 0;
+    }
     if (!strcmp(mode, "no-server")) { fake_dme_start(FAKE_NO_SERVER); return 0; }
     if (strcmp(mode, "up") && strcmp(mode, "drop") && strcmp(mode, "mhd-refuse") &&
         strcmp(mode, "codes-512") && strcmp(mode, "codes-513") &&

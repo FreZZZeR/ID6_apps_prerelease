@@ -25,13 +25,15 @@ static unsigned number(const char *s, unsigned lo, unsigned hi) {
 
 
 
-/* The shared MOST tunnel cannot address DSC, EGS or the transfer case. */
+static struct diag_link *status_link;
 static void stop(int sig) { (void)sig; diag_running = 0; }
 static int connect_gw(const char *host, unsigned port) { return diag_hsfz_connect(host, port); }
 static int exchange(int fd, unsigned ecu, const unsigned char *uds, unsigned uds_size,
                     const unsigned char *prefix, unsigned prefix_size,
                     unsigned char *reply, unsigned reply_size, unsigned timeout_ms,
                     unsigned *negative) {
+    if (status_link) return diag_link_request(status_link,ecu,uds,uds_size,prefix,prefix_size,
+                                             reply,reply_size,timeout_ms,negative);
     return diag_hsfz_exchange(fd, ecu, uds, uds_size, prefix, prefix_size, reply, reply_size,
                               timeout_ms, negative);
 }
@@ -192,6 +194,10 @@ static void control(int fd, const char *mode, unsigned value) {
         if (n57_index && bd_mono_ms()-parked_at>N57_PARK_SNAPSHOT_MS) {
             puts("Park/drive snapshot expired. No mode change sent."); return;
         }
+        if (status_link && diag_link_on_most(status_link)) {
+            status_link->xdrive_write_once=(int)value+1;
+            status_link->xdrive_write_until=parked_at+N57_PARK_SNAPSHOT_MS;
+        }
         n=exchange(fd,0x29,request,4,ack,3,reply,sizeof reply,2400,&negative);
         if (n==-2) { printf("DSC refused this request (NRC %02X).\n",negative); return; }
         // DSC_25 acknowledged after more than 2 s on the car, so read back even without an ack.
@@ -204,6 +210,34 @@ static void control(int fd, const char *mode, unsigned value) {
         if (current==(int)value) puts(value?"Transfer case confirms AWD.":"Transfer case confirms RWD.");
         else puts(n>=3?"DSC accepted. Transfer case mode is unconfirmed.":"DSC request could not be confirmed.");
     }
+}
+
+static void most_request(const char *host, unsigned port, const char *mode, unsigned value) {
+    struct diag_link link;
+    const int reading=!strcmp(mode,"--status");
+    const struct diag_link_cfg cfg={host,port,reading?DIAG_AUTO:DIAG_MOST,DIAG_ONESHOT,
+                                   reading?"xdrivestatus":"xdrivecontrol",0,0};
+    const uint64_t until=bd_mono_ms()+6000;
+    int up=0;
+    diag_link_init(&link,&cfg);
+    link.xdrive_status=reading;
+    link.xdrive_control=!reading;
+    diag_link_signals();
+    if (!diag_link_reserve_oneshot(&link)) {
+        puts("Diagnostics busy. Try again.");
+        diag_link_close(&link);
+        return;
+    }
+    while (diag_running && !(up=diag_link_up(&link)) && link.most_usable && bd_mono_ms()<until)
+        poll(0,0,50);
+    if (up) {
+        if (diag_link_on_most(&link)) puts(reading?"Experimental MOST status (read-only).":"Experimental MOST control.");
+        /* Keep upstream HSFZ status discovery, including the unknown-module VIP read. */
+        status_link=diag_link_on_most(&link) ? &link : 0;
+        control(link.fd,mode,value);
+        status_link=0;
+    } else puts("HSFZ/MOST route unavailable or busy. No mode change sent.");
+    diag_link_close(&link);
 }
 
 int main(int argc,char **argv) {
@@ -225,12 +259,17 @@ int main(int argc,char **argv) {
     if (strcmp(argv[3],"--status") && strcmp(argv[3],"--drive-mode")) return 2;
     value=number(argv[4],0,!strcmp(argv[3],"--map") ? 4 : !strcmp(argv[3],"--flap") ? 2 : !strcmp(argv[3],"--burbles") ? 3 : 1);
     if (!strcmp(argv[3],"--map") && !value) return 2;
+    if (!strcmp(argv[3],"--status")) { most_request(argv[2],port,argv[3],value); return 0; }
     signal(SIGINT,stop); signal(SIGTERM,stop); signal(SIGPIPE,SIG_IGN);
     lock=reserve_gateway();
     if (lock<0) { puts("Diagnostics busy. Try again."); return 0; }
     fd=connect_gw(argv[2],port);
     if (fd>=0) { control(fd,argv[3],value); close(fd); }
-    else puts("Diagnostic gateway unavailable.");
+    else if (n57_index) {
+        close(lock);
+        most_request(argv[2],port,argv[3],value);
+        return 0;
+    } else puts("Diagnostic gateway unavailable. MOST control requires a pinned N57 profile.");
     close(lock);
     return 0;
 }

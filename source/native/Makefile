@@ -172,6 +172,7 @@ test-n57-support: $(N57_TESTS) build/boostdeck-collector build/boostdeck-n57 bui
 	$(PYTHON) -B tests/test_n57.py
 	$(PYTHON) -B tests/test_drive_n57.py
 	$(PYTHON) -B tests/test_n57_xdrive_gate.py
+	$(PYTHON) -B tests/test_xdrive_most_status.py
 	$(PYTHON) -B tests/test_n57_most.py
 	$(PYTHON) -B tests/test_n57_coexistence.py
 	$(PYTHON) -B tests/test_upstream_n57_ui.py
