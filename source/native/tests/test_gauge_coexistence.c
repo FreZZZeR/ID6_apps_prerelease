@@ -54,7 +54,7 @@ static void killed_owner_releases_markers(void) {
     if(!child) {
         int a=gauge_bind(POWER_ACTIVE_PORT),m=gauge_bind(POWER_MOST_PORT);
         close(ready[0]);close(hold[1]);byte=a>=0 && m>=0 ? 'y':'n';
-        (void)write(ready[1],&byte,1);
+        assert(write(ready[1],&byte,1)==1);
         while(read(hold[0],&byte,1)>0) {}
         _exit(0);
     }

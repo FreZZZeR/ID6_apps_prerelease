@@ -25,4 +25,4 @@ jobs:
       - name: N57 resource test dependency
         run: python3 -m pip install Pillow
       - name: Run native workers, private receiver regressions and intentional IPC tests
-        run: make -C source/native test CC=${{ matrix.cc }} CXX=${{ matrix.cxx }}
+        run: make -C source/native assets test CC=${{ matrix.cc }} CXX=${{ matrix.cxx }}
