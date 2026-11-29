@@ -18,11 +18,11 @@
 namespace {
 const unsigned kShiftPoll=0x53484654u;
 const char kShiftWorker[]="/var/opt/hmi/data/ID5/Plugins/ShiftDeck/shift-deck-qnx";
-const char kPreferences[]="/var/opt/hmi/data/ID5/ShiftDeck.prefs";
+const char kPreferences[]="/var/opt/hmi/data/ID5/ShiftDeck.v2.prefs";
+const char kLegacyPreferences[]="/var/opt/hmi/data/ID5/ShiftDeck.prefs";
 const char kN57Preferences[]="/var/opt/hmi/data/ID5/ShiftDeck.n57.prefs";
 const char kN57WindowPreferences[]="/var/opt/hmi/data/ID5/ShiftDeck.n57.window.prefs";
 #ifdef NATIVE_SHIFT_SMOOTH
-const unsigned kSweepSteps=128, kSweepBase=56400, kSweepAlert=56529;
 const unsigned kEaseMs=50;
 #endif
 }
@@ -46,8 +46,15 @@ class ShiftDeck : public bmw::PluginApp {
     void loadPreferences() {
         target_=n57_ ? kDefaultN57Target : kDefaultTarget;
         metric_=false;
-        loadGaugePreferences(preferences(),sizeof kShiftTargets/sizeof kShiftTargets[0],target_,metric_);
-        if (!shift_target_allowed(target_,n57_)) target_=kDefaultN57Target;
+        if (n57_) {
+            loadGaugePreferences(kN57Preferences,8u,target_,metric_);
+        } else if (!loadGaugePreferences(kPreferences,sizeof kShiftTargets/sizeof kShiftTargets[0],target_,metric_)) {
+            unsigned legacy;
+            static const unsigned converted[]={0,0,3,5,7};
+            if (loadGaugePreferences(kLegacyPreferences,8u,legacy,metric_) && legacy<5u)
+                target_=converted[legacy];
+        }
+        if (!shift_target_allowed(target_,n57_)) target_=n57_ ? kDefaultN57Target : kDefaultTarget;
         window_=ShiftWindow();
         if (n57_) window_.load(kN57WindowPreferences);
     }
@@ -117,7 +124,7 @@ class ShiftDeck : public bmw::PluginApp {
 #else
         unsigned bars=shift_scale_step(rpm,n57_,32u);
         unsigned image=(n57_ ? (warning ? kN57BarWarning : strong ? kN57BarWarn : kN57BarBase) :
-                               (strong ? kBarWarn : kBarBase))+bars;
+                               (strong ? kSweepAlert : kSweepBase))+(n57_ ? bars : bars*4u);
 #endif
         if (image!=bar_) {
             updateModel(54u,bmw::ImageID(image));
@@ -131,6 +138,7 @@ class ShiftDeck : public bmw::PluginApp {
             lights_=lights;
         }
         char text[48];
+        if (!n57_ && displayed_rpm>=0) displayed_rpm=(displayed_rpm+5)/10*10;
         if (displayed_rpm!=rpm_ || signal!=signal_) {
             if (displayed_rpm<0) strcpy(text,"--");
             else snprintf(text,sizeof text,"%d",displayed_rpm>9999 ? 9999 : displayed_rpm);
@@ -205,20 +213,20 @@ class ShiftDeck : public bmw::PluginApp {
         metric_=Metric;
         saveGaugePreferences(preferences(), target_, metric_);
         kph_=-2;
-        updateModel(64u,bmw::ImageID(metric_ ? 56660u : 55916u));
+        updateModel(64u,bmw::ImageID(metric_ ? kSpeedLegendKmh : kSpeedLegendMph));
         draw(bd_mono_ms());
         return true;
     }
 #endif
     void showTarget() {
         char text[48];
-        snprintf(text,sizeof text,"Shift light at %u RPM",kShiftTargets[target_]);
+        snprintf(text,sizeof text,"Shift light at %u RPM",n57_ ? window_.lower : kShiftTargets[target_]);
         label(53u,text);
         updateModel(56u,bmw::ImageID(kTargetBase+target_));
         updateModel(66u,bmw::ImageID(n57_ ? kN57Scale : kScale));
         updateModel(68u,bmw::ImageID((n57_ ? kN57MarkBase : kMarkBase)+target_));
         bmw::Parcel gasoline(!n57_);
-        for (unsigned i=0;i<8u;++i) setProperty(301u+i,3u,gasoline);
+        for (unsigned i=0;i<sizeof kShiftTargets/sizeof kShiftTargets[0];++i) setProperty(301u+i,3u,gasoline);
         setProperty(30u,3u,gasoline);
         setProperty(202u,3u,gasoline);
         setProperty(214u,3u,gasoline);
@@ -280,22 +288,18 @@ public:
         addHandlerWithMap(100u,11u,state);
         state.m_exec=&StateAction::execImpl<ShiftDeck,&ShiftDeck::stateActivity<4> >;
         addHandlerWithMap(100u,1u,state);
-        action.m_exec=&Action::execImpl<ShiftDeck,&ShiftDeck::setTarget<0> >;
-        addHandler(41u,action);
-        action.m_exec=&Action::execImpl<ShiftDeck,&ShiftDeck::setTarget<1> >;
-        addHandler(42u,action);
-        action.m_exec=&Action::execImpl<ShiftDeck,&ShiftDeck::setTarget<2> >;
-        addHandler(43u,action);
-        action.m_exec=&Action::execImpl<ShiftDeck,&ShiftDeck::setTarget<3> >;
-        addHandler(44u,action);
-        action.m_exec=&Action::execImpl<ShiftDeck,&ShiftDeck::setTarget<4> >;
-        addHandler(45u,action);
-        action.m_exec=&Action::execImpl<ShiftDeck,&ShiftDeck::setTarget<5> >;
-        addHandler(48u,action);
-        action.m_exec=&Action::execImpl<ShiftDeck,&ShiftDeck::setTarget<6> >;
-        addHandler(49u,action);
-        action.m_exec=&Action::execImpl<ShiftDeck,&ShiftDeck::setTarget<7> >;
-        addHandler(50u,action);
+        typedef bool (*Handler)(void*,const bmw::Parcel&);
+#define TARGET(i) &Action::execImpl<ShiftDeck,&ShiftDeck::setTarget<i> >
+        const Handler targets[]={
+            TARGET(0),TARGET(1),TARGET(2),TARGET(3),TARGET(4),TARGET(5),TARGET(6),
+            TARGET(7),TARGET(8),TARGET(9),TARGET(10),TARGET(11),TARGET(12),TARGET(13),
+            TARGET(14),TARGET(15),TARGET(16),TARGET(17),TARGET(18),TARGET(19),TARGET(20)
+        };
+#undef TARGET
+        for (unsigned i=0;i<sizeof targets/sizeof targets[0];++i) {
+            action.m_exec=targets[i];
+            addHandler(400u+i,action);
+        }
         action.m_exec=&Action::execImpl<ShiftDeck,&ShiftDeck::adjustWindow<-100,0> >;
         addHandler(121u,action);
         action.m_exec=&Action::execImpl<ShiftDeck,&ShiftDeck::adjustWindow<100,0> >;
@@ -314,7 +318,7 @@ public:
         addHandler(46u,action);
         action.m_exec=&Action::execImpl<ShiftDeck,&ShiftDeck::setUnits<true> >;
         addHandler(47u,action);
-        updateModel(64u,bmw::ImageID(metric_ ? 56660u : 55916u));
+        updateModel(64u,bmw::ImageID(metric_ ? kSpeedLegendKmh : kSpeedLegendMph));
 #endif
         updateModel(57u,bmw::ImageID(kShiftOff));
         showTarget();

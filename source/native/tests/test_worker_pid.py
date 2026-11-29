@@ -13,7 +13,6 @@ PLUGINS = {
     "boost_deck": (0, 0, 0),
     "bootmod3_suite": (0, 0, 0),
     "engine_codes": (23, 0, 0),
-    "hud_menu": (21, 0, 1),
     "hybrid_deck": (0, 0, 0),
     "launch_deck": (0, 0, 0),
     "mg_flasher": (20, 0, 0),

@@ -18,8 +18,10 @@ def update_xml(path):
     for number in range(121, 126):
         if actions.find(f"raAction[@id='{number}']") is None:
             ET.SubElement(actions, "raAction", id=str(number))
-    if actions.find("hmiAction[@id='120']") is None:
-        ET.SubElement(actions, "hmiAction", id="120", target="102")
+    window_action = actions.find("hmiAction[@id='120']")
+    if window_action is None:
+        window_action = ET.SubElement(actions, "hmiAction", id="120")
+    window_action.set("target", "103")
     for identifier in (80, 83):
         if models.find(f"raDataModel[@id='{identifier}']") is None:
             ET.SubElement(models, "raDataModel", id=str(identifier), modelType="Richtext")
@@ -45,8 +47,8 @@ def update_xml(path):
         position(ET.SubElement(content, "label", id="252", model="80"), 850, 120, 300, 54)
     if content.find("image[@id='253']") is None:
         position(ET.SubElement(content, "image", id="253", model="84"), 850, 75, 300, 135)
-    if states.find("hmiState[@id='102']") is None:
-        settings = ET.SubElement(states, "hmiState", id="102", parentId="100", text="N57 shift window")
+    if states.find("hmiState[@id='103']") is None:
+        settings = ET.SubElement(states, "hmiState", id="103", parentId="100", text="N57 shift window")
         nodes = ET.SubElement(settings, "components")
         ET.SubElement(nodes, "label", id="450", model="83")
         for offset, caption in enumerate(("Lower -100 RPM", "Lower +100 RPM", "Upper -100 RPM",

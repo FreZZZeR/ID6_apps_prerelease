@@ -25,10 +25,10 @@ int main() {
     }
     assert(shift_scale_step(4000,true,128u)==85u);
     assert(shift_scale_step(4500,true,128u)==96u);
-    for (unsigned i=0;i<8;++i) {
+    for (unsigned i=0;i<21;++i) {
         assert(shift_target_allowed(i,false));
-        assert(shift_target_allowed(i,true)==(i>=5u));
+        assert(shift_target_allowed(i,true)==(i>=5u && i<8u));
     }
-    assert(!shift_target_allowed(8u,false) && !shift_target_allowed(UINT_MAX,true));
+    assert(!shift_target_allowed(21u,false) && !shift_target_allowed(UINT_MAX,true));
     puts("Shift scale: N57 0–6000, gasoline 0–8000, both bar resolutions, clamping and target profiles OK");
 }

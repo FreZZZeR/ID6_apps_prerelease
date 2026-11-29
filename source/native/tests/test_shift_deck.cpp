@@ -10,7 +10,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-static char window_path[128],gas_path[128],n57_path[128];
+static char window_path[128],gas_path[128],gas_v2_path[128],n57_path[128];
 static bool fail_window_save;
 static unsigned old_preference_writes,launches;
 static int configured_n57=1;
@@ -20,6 +20,7 @@ static const char* storagePath(const char* path) {
     if (!strcmp(path,"/var/opt/hmi/data/ID5/ShiftDeck.n57.window.prefs")) return window_path;
     if (!strcmp(path,"/var/opt/hmi/data/ID5/ShiftDeck.n57.prefs")) return n57_path;
     if (!strcmp(path,"/var/opt/hmi/data/ID5/ShiftDeck.prefs")) return gas_path;
+    if (!strcmp(path,"/var/opt/hmi/data/ID5/ShiftDeck.v2.prefs")) return gas_v2_path;
     assert(false);return path;
 }
 static FILE* window_fopen(const char* path,const char* mode) { return fopen(storagePath(path),mode); }
@@ -130,6 +131,7 @@ int main(int argc,char** argv) {
     char directory[]="/tmp/id6-shift-deck-XXXXXX";assert(mkdtemp(directory));
     snprintf(window_path,sizeof window_path,"%s/window",directory);
     snprintf(gas_path,sizeof gas_path,"%s/gas",directory);
+    snprintf(gas_v2_path,sizeof gas_v2_path,"%s/gas-v2",directory);
     snprintf(n57_path,sizeof n57_path,"%s/n57",directory);
     saveGaugePreferences(gas_path,3,false);saveGaugePreferences(n57_path,6,true);
     int sender=socket(AF_INET,SOCK_DGRAM,0);assert(sender>=0);
@@ -137,7 +139,7 @@ int main(int argc,char** argv) {
     ShiftDeck app(dispatcher,bmw::BasicString<char>("ShiftDeck"),1,0,version,bundle,bundle);
     assert(app.onInit());range(app,"4600 - 4800");normal(app);
     assert(!property(app,30,3) && property(app,412,3));
-    for (unsigned i=301;i<=308;++i) assert(!property(app,i,3));
+    for (unsigned i=301;i<=321;++i) assert(!property(app,i,3));
     assert(!property(app,202,3) && !property(app,214,3));
     for (unsigned i=250;i<=253;++i) assert(property(app,i,3));
     assert(property(app,250,20)==kN57AxisLeft+(kN57AxisSpan*4600u+3000u)/6000u-3u);
@@ -146,7 +148,7 @@ int main(int argc,char** argv) {
     app.testEvent(100,true);
     if (argc==2 && !strcmp(argv[1],"--most-replay")) {
         replay(app,sender);app.onFinalize();close(sender);
-        unlink(window_path);unlink(gas_path);unlink(n57_path);assert(rmdir(directory)==0);
+        unlink(window_path);unlink(gas_path);unlink(gas_v2_path);unlink(n57_path);assert(rmdir(directory)==0);
         puts("ShiftDeck actual class: delayed native MOST packet replay OK");return 0;
     }
     assert(argc==1);
@@ -194,7 +196,8 @@ int main(int argc,char** argv) {
     n57(app,sender,4700);warning(app);
 
     /* N57 ignores stale single-threshold actions and keeps metric preferences separate. */
-    app.testAction(41);assert(old_preference_writes==0);range(app,"4600 - 4800");
+    for (unsigned i=400;i<=420;++i) app.testAction(i);
+    assert(old_preference_writes==0);range(app,"4600 - 4800");
     app.testAction(122);range(app,"4700 - 4800");
     assert(storedWindow().lower==4700 && storedWindow().upper==4800);
     app.testAction(122);range(app,"4700 - 4800");
@@ -220,15 +223,21 @@ int main(int argc,char** argv) {
     gasoline(app,sender,6500);strong(app);
     assert(property(app,30,3) && !property(app,412,3));
     assert(property(app,202,3) && property(app,214,3));
-    for (unsigned i=301;i<=308;++i) assert(property(app,i,3));
+    for (unsigned i=301;i<=321;++i) assert(property(app,i,3));
     for (unsigned i=250;i<=253;++i) assert(!property(app,i,3));
-    assert(app.images[66]==kScale && app.images[56]==kTargetBase+3);
-    app.testAction(42);assert(old_preference_writes==1);
+    assert(app.images[66]==kScale && app.images[56]==kTargetBase+5);
+    for (unsigned i=0;i<21;++i) {
+        app.testAction(400u+i);
+        assert(app.images[56]==kTargetBase+i && app.images[68]==kMarkBase+i);
+        unsigned saved=99;bool saved_metric=true;
+        assert(loadGaugePreferences(gas_v2_path,21,saved,saved_metric) && saved==i && !saved_metric);
+    }
+    app.testAction(400);assert(old_preference_writes==22);
     gasoline(app,sender,5999);assert(app.images[57]==kShiftOff);
 #ifdef NATIVE_SHIFT_SMOOTH
     assert(app.images[54]>=kSweepBase && app.images[54]<=kSweepBase+128);
 #else
-    assert(app.images[54]>=kBarBase && app.images[54]<=kBarBase+32);
+    assert(app.images[54]>=kSweepBase && app.images[54]<=kSweepBase+128);
 #endif
     gasoline(app,sender,6000);strong(app);
     app.testAction(125);assert(storedWindow().lower==4500 && storedWindow().upper==4900);
@@ -238,6 +247,28 @@ int main(int argc,char** argv) {
     /* Invalid window preferences never import the old 4000-RPM target. */
     const unsigned char bad[]={'W',2,40,45};assert(savePersistentBytes(window_path,bad,sizeof bad));
     assert(app.onInit());range(app,"4600 - 4800");app.onFinalize();
-    close(sender);unlink(window_path);unlink(gas_path);unlink(n57_path);assert(rmdir(directory)==0);
+    /* All legacy gasoline settings migrate without overwriting either legacy profile. */
+    configured_n57=0;
+    static const unsigned converted[]={0,0,3,5,7,5,5,5};
+    for (unsigned i=0;i<8;++i) {
+        unlink(gas_v2_path);saveGaugePreferences(gas_path,i,true);
+        assert(app.onInit());assert(app.images[56]==kTargetBase+converted[i]);
+#ifdef NATIVE_SHIFT_SMOOTH
+        assert(app.images[64]==kSpeedLegendKmh);
+#endif
+        app.onFinalize();
+        unsigned legacy=99;bool legacy_metric=false;
+        assert(loadGaugePreferences(gas_path,8,legacy,legacy_metric) && legacy==i && legacy_metric);
+        assert(loadGaugePreferences(n57_path,8,legacy,legacy_metric) && legacy==6 && legacy_metric);
+    }
+    for (unsigned i=5;i<8;++i) {
+        configured_n57=1;saveGaugePreferences(n57_path,i,true);
+        assert(app.onInit());range(app,"4600 - 4800");
+        assert(app.images[68]==kN57MarkBase+i);app.onFinalize();
+    }
+    /* The new 8,000-RPM preset survives a restart and wins over legacy preferences. */
+    configured_n57=0;saveGaugePreferences(gas_v2_path,20,false);
+    assert(app.onInit());assert(app.images[56]==kTargetBase+20);app.onFinalize();
+    close(sender);unlink(window_path);unlink(gas_path);unlink(gas_v2_path);unlink(n57_path);assert(rmdir(directory)==0);
     puts("ShiftDeck actual class: N57 window levels, freshness, settings rollback, persistence and gasoline compatibility OK");
 }

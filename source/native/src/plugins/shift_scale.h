@@ -13,7 +13,7 @@ static inline unsigned shift_scale_step(int rpm, bool n57, unsigned steps) {
 }
 
 static inline bool shift_target_allowed(unsigned index, bool n57) {
-    return index<8u && (!n57 || index>=5u);
+    return n57 ? index>=5u && index<8u : index<21u;
 }
 
 #endif

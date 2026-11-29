@@ -1,12 +1,17 @@
 """Keep the upstream dashboards intact while adding N57 controls and assets."""
 from pathlib import Path
 import re
+import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
 NATIVE = Path(__file__).resolve().parents[1]
 PACKAGES = NATIVE.parents[1] / "packages"
+sys.path.insert(0,str(NATIVE.parent / "tools"))
+import make_drive_apps
 
 
 def geometry(tree):
@@ -19,8 +24,18 @@ class UpstreamN57UI(unittest.TestCase):
     def test_original_main_components_keep_upstream_geometry(self):
         for app, package in (("BoostDeck", "dashboard.zip"), ("ShiftDeck", "dashboard.zip"),
                              ("LaunchDeck", "launchdeck.zip")):
-            with self.subTest(app=app), ZipFile(PACKAGES / package) as archive:
-                expected = geometry(ET.fromstring(archive.read(f"{app}/{app}.xml")))
+            with self.subTest(app=app):
+                if app == "ShiftDeck":
+                    # The packaged dashboard can predate upstream's current source layout.
+                    with tempfile.TemporaryDirectory() as directory:
+                        root = Path(directory)
+                        (root / "BoostDeck.manifest").write_bytes((NATIVE / "manifests/BoostDeck.manifest").read_bytes())
+                        with patch.object(make_drive_apps,"ROOT",root), patch.object(make_drive_apps.art,"save_assets"):
+                            make_drive_apps.shift_app()
+                        expected = geometry(ET.parse(root / "ShiftDeck.xml"))
+                else:
+                    with ZipFile(PACKAGES / package) as archive:
+                        expected = geometry(ET.fromstring(archive.read(f"{app}/{app}.xml")))
                 actual = geometry(ET.parse(NATIVE / "manifests" / f"{app}.xml"))
                 if app == "BoostDeck":
                     expected["318"]["10"] = "36"  # The former combined value gives room to its unit below.
