@@ -61,11 +61,18 @@ static void sample(LaunchDeck& app,int sender,uint64_t sampled,int mkph) {
 
 static void replay(LaunchDeck& app,int sender) {
     unsigned long long sampled,received;
+    const uint64_t replay_origin=fixture_now+1;
+    uint64_t captured_origin=0;
     uint64_t previous=0;
     int rpm,speed;
     unsigned count=0;
     while (scanf("%llu %llu %d %d",&sampled,&received,&rpm,&speed)==4) {
-        assert(rpm==-1 && speed==0 && received>0);
+        assert(rpm==-1 && speed==0 && sampled>0 && received>=sampled);
+        if (!count) captured_origin=sampled;
+        assert(sampled>=captured_origin);
+        /* Capture and HMI fixture clocks have independent origins; preserve every age and gap. */
+        sampled=replay_origin+(sampled-captured_origin);
+        received=replay_origin+(received-captured_origin);
         if (previous) {
             fixture_now=received-1;app.testDeliver(app.testLastMessage(kLaunchPoll));
             const bool live=fixture_now>=previous && fixture_now-previous<750;

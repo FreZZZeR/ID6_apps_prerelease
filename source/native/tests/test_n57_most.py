@@ -188,9 +188,9 @@ class N57MostTest(unittest.TestCase):
     def live(self, w):
         return any(f["valid"] for f in w.frames)
 
-    def replay_drive_ui(self, w, frames):
+    def replay_drive_ui(self, speed_only, frames):
         trace = "".join(f'{f["sampled"]} {f["received"]} {f["rpm"]} {f["speed"]}\n' for f in frames)
-        apps = ("test-launch-deck",) if w.speed_only else ("test-shift-deck", "test-shift-deck-smooth")
+        apps = ("test-launch-deck",) if speed_only else ("test-shift-deck", "test-shift-deck-smooth")
         for app in apps:
             result = subprocess.run([BUILD / app, "--most-replay"], input=trace, text=True,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=5)
@@ -360,7 +360,16 @@ class N57MostTest(unittest.TestCase):
                     self.assertLessEqual(current["sampled"], current["received"])
                     self.assertGreaterEqual(current["received"] - current["sampled"], 65)
                 self.stop(w)
-                self.replay_drive_ui(w, frames)
+                self.replay_drive_ui(w.speed_only, frames)
+
+    def test_launch_replay_preserves_ages_across_host_clock_origins(self):
+        for origin in (1000, 200000):
+            # Replay a continuous stream, then isolated samples at the exact freshness boundary.
+            for age, count in ((80, 4), (749, 1), (750, 1), (800, 1)):
+                with self.subTest(origin=origin, age=age):
+                    frames = [{"sampled": origin+i*325, "received": origin+i*325+age,
+                               "rpm": -1, "speed": 0} for i in range(count)]
+                    self.replay_drive_ui(True, frames)
 
     def test_busy_diagnostic_lease_does_not_publish_an_invalid_measurement(self):
         w = self.worker("shift-deck")
@@ -391,7 +400,7 @@ class N57MostTest(unittest.TestCase):
                 self.assertGreaterEqual(f["received"]-f["sampled"], 750)
                 self.assertLessEqual(f["sampled"], f["received"])
                 self.stop(w)
-                self.replay_drive_ui(w, [f])
+                self.replay_drive_ui(w.speed_only, [f])
 
     def test_refused_read_invalidates_the_previous_drive_measurement(self):
         for speed_only in (False, True):
