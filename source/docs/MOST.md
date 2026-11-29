@@ -56,8 +56,11 @@ Static analysis of the stock `006_016_002` NBTCarHU shows `DiagnosticsChannel`
 using the same nominal `06/F0/050`, routine `0F0B`, with an inner ECU address
 `10` for VCM `22 3F04` and `22 100B` reads. This establishes a non-DME caller;
 it does not establish physical routing or write access to DSC, LMV or EGS.
-The candidate path is unverified on a car and labels MOST results experimental.
-Read failure never implies AWD or RWD.
+On one parked N57 vehicle, five consecutive status reads and an
+AWD/RWD/AWD cycle with independent LMV readback passed with ENET removed.
+The owner subsequently verified the NBT Evo menus with and without ENET and
+accepted bundle `11d1aa2` after restarting the head unit on 2026-11-29.
+The path remains experimental; read failure never implies AWD or RWD.
 
 The xDrive worker holds the existing diagnostic lease and HUD arbitration
 through DSI teardown, bounds waits, and checks the reply ECU and UDS prefix.
@@ -73,14 +76,15 @@ timeout. No write retry, session/security manipulation or mid-command fallback
 is allowed. A positive ACK alone is not success: LMV must confirm the requested
 mode. Inaccessible EGS, any failed check or a slow snapshot blocks switching.
 HSFZ and unpinned/non-N57 profiles retain their existing control checks and
-transport behavior. Physical MOST routing, latency and AWD/RWD acceptance
-remain to be verified; the candidate does not claim a universal wireless xDelete.
+transport behavior. The observed MOST routing and latency allowed the guarded
+cycle on that vehicle; other configurations still need their own validation.
+This is not a universal wireless xDelete claim.
 
 - MOST latency may differ from ENET.
 - On our own car (2018 320i, N20, NBT EVO), the same tunnel worked fine in our own custom port for DME `22` reads with nothing plugged into OBD.
 - OBD `01`, `2F` (maps, exhaust flap, Max Cooling), `19`/`14` and the session change `10` before a refused clear are untested over MOST.
 - Two DSI clients at once are untested on a car. This can happen briefly on page switches.
-- This port has not run on a car. On the NBT EVO simulator every worker loaded the DSI library, connected to `DSYSMOSTServer` and got "no target", because the simulator has no tunnel. Two workers opened DSI at the same time there and closed cleanly.
+- Earlier upstream simulator smoke tests loaded the DSI library and connected to `DSYSMOSTServer`, but got "no target" because that simulator had no tunnel. Two workers opened DSI there and closed cleanly. Those observations predate the physical N57 validation above.
 
 ## Host tests
 
