@@ -1173,7 +1173,11 @@
       <hmiState id="520" parentId="100" text="BoostDeck settings">
         <components>
           <button id="1880" action="5750" text="" model="1880" />
-          <label id="118" model="118" />
+          <label id="118" model="118">
+            <properties>
+              <property id="3" value="false" />
+            </properties>
+          </label>
           <button id="120" action="521" text="" model="120" />
           <button id="121" action="522" text="" model="121" />
           <button id="122" action="523" text="" model="122" />

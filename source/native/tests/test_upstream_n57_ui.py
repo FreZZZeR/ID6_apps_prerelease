@@ -12,6 +12,7 @@ NATIVE = Path(__file__).resolve().parents[1]
 PACKAGES = NATIVE.parents[1] / "packages"
 sys.path.insert(0,str(NATIVE.parent / "tools"))
 import make_drive_apps
+import launch_art
 
 
 def geometry(tree):
@@ -33,6 +34,10 @@ class UpstreamN57UI(unittest.TestCase):
                         with patch.object(make_drive_apps,"ROOT",root), patch.object(make_drive_apps.art,"save_assets"):
                             make_drive_apps.shift_app()
                         expected = geometry(ET.parse(root / "ShiftDeck.xml"))
+                elif app == "LaunchDeck":
+                    with tempfile.TemporaryDirectory() as directory, patch.object(launch_art,"PLUGIN",Path(directory)):
+                        launch_art.description()
+                        expected = geometry(ET.parse(Path(directory) / "LaunchDeck.xml"))
                 else:
                     with ZipFile(PACKAGES / package) as archive:
                         expected = geometry(ET.fromstring(archive.read(f"{app}/{app}.xml")))

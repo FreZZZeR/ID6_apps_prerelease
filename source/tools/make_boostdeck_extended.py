@@ -110,7 +110,8 @@ def update_xml():
     richtext(models, 1880)
     button(settings, 1880, 5750, model=1880)
     richtext(models, 118)
-    ET.SubElement(settings, "label", id="118", model="118")
+    error = ET.SubElement(settings, "label", id="118", model="118")
+    ET.SubElement(ET.SubElement(error, "properties"), "property", id="3", value="false")
     for row, (name, count) in enumerate(SETTINGS):
         target = 521 + row
         goto(actions, target, target)

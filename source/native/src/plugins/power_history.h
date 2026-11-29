@@ -45,13 +45,9 @@ public:
     void clear() { count_=0; }
     unsigned size() const { return count_; }
     const PowerPoint& at(unsigned index) const { return points_[index]; }
-    bool push(const PowerPoint& point,bool rolling=false) {
+    bool push(const PowerPoint& point) {
         if (!validPowerPoint(point) || (count_ && point.ms<=points_[count_-1].ms)) return false;
-        if (count_==Capacity) {
-            if (!rolling) return false;
-            memmove(points_,points_+1,sizeof(PowerPoint)*(Capacity-1));
-            --count_;
-        }
+        if (count_==Capacity) return false;
         points_[count_++]=point;
         return true;
     }
@@ -99,52 +95,4 @@ public:
     }
 };
 
-struct PowerPlot {
-    enum { Points=17, Segments=16, Height=64 };
-    int index[Points];
-    bool breakBefore[Points];
-    PowerPoint columns[Points];
-    uint64_t start,end;
-    void build(const PowerHistory& history,uint64_t first,uint64_t last) {
-        start=first;end=last>first ? last : first+1000;
-        for (unsigned i=0;i<Points;++i) { index[i]=-1;breakBefore[i]=false; }
-        /* Lines join real samples; interpolation affects pixels, never saved measurements. */
-        for (unsigned column=0;column<Points;++column) {
-            const uint64_t time=start+(end-start)*column/(Points-1);
-            index[column]=-1;
-            breakBefore[column]=false;
-            for (unsigned i=1;i<history.size();++i) {
-                const PowerPoint& a=history.at(i-1);
-                const PowerPoint& b=history.at(i);
-                const uint64_t span=b.ms-a.ms;
-                if (column && span>=BD_STALE_MS) {
-                    const uint64_t previous=start+(end-start)*(column-1)/(Points-1);
-                    if (a.ms<time && b.ms>previous) breakBefore[column]=true;
-                }
-                if (span>=BD_STALE_MS || time<a.ms || time>b.ms) continue;
-                const double fraction=static_cast<double>(time-a.ms)/span;
-                PowerPoint value={time,a.rpm+(b.rpm-a.rpm)*fraction,
-                    a.nm+(b.nm-a.nm)*fraction,a.kw+(b.kw-a.kw)*fraction};
-                columns[column]=value;
-                index[column]=static_cast<int>(i);
-            }
-        }
-    }
-    static int y(const PowerPoint& point,unsigned series) {
-        double value=series==0 ? point.rpm : series==1 ? point.nm : point.kw;
-        const double low=series==0 ? 0 : series==1 ? -300 : -200;
-        const double high=series==0 ? 6000 : series==1 ? 1000 : 700;
-        double fraction=(high-value)/(high-low);
-        if (fraction<0) fraction=0;
-        if (fraction>1) fraction=1;
-        return static_cast<int>(fraction*Height+.5);
-    }
-    bool segment(const PowerHistory& history,unsigned series,unsigned segment,int& first,int& second) const {
-        (void)history;
-        if (series>=3 || segment>=Segments || index[segment]<0 || index[segment+1]<0 || breakBefore[segment+1]) return false;
-        first=y(columns[segment],series);
-        second=y(columns[segment+1],series);
-        return true;
-    }
-};
 #endif

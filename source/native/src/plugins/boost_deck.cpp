@@ -99,6 +99,11 @@ class BoostDeck : public bmw::PluginApp {
     bool diesel_;
     bool hide_emissions_;
     unsigned editing_;
+    void settingsStatus(const char* message) {
+        updateModel(118u,bmw::BasicString<char>(message));
+        bmw::Parcel visible(message[0]!=0);
+        setProperty(118u,3u,visible);
+    }
     void loadAssignments();
     void updateAssignments();
     bool saveAssignments();
@@ -132,7 +137,7 @@ public:
         const bool saved=toggleDctTemperature();
         if (saved) restartCollector();
         updateSettings();
-        updateModel(118u,bmw::BasicString<char>(saved ? "" : "Could not save DCT setting"));
+        settingsStatus(saved ? "" : "Could not save DCT setting");
         return true;
     }
     template <unsigned Color> bool changeColor(const bmw::Parcel&) {
@@ -140,8 +145,8 @@ public:
         changed.color=Color;
         if (changed.save(kPreferences)) {
             preferences_=changed;
-            updateModel(118u,bmw::BasicString<char>(""));
-        } else updateModel(118u,bmw::BasicString<char>("Could not save settings"));
+            settingsStatus("");
+        } else settingsStatus("Could not save settings");
         updateSettings();
         refresh();
         return true;
@@ -151,7 +156,7 @@ public:
         BoostPreferences changed=preferences_;
         changed.choice[Row]=Choice;
         if (!changed.save(kPreferences)) {
-            updateModel(118u,bmw::BasicString<char>("Could not save settings"));
+            settingsStatus("Could not save settings");
             return true;
         }
         preferences_=changed;
@@ -159,7 +164,7 @@ public:
             alerts_.reset(Row-BOOST_COOLANT_ALERT);
             restartCollector();
         }
-        updateModel(118u,bmw::BasicString<char>(""));
+        settingsStatus("");
         updateSettings();
         updateAssignments();
         return true;
@@ -168,11 +173,11 @@ public:
         BoostRailScale changed=rail_scale_;
         changed.choice=Choice;
         if (!changed.save(kRailScalePreferences)) {
-            updateModel(118u,bmw::BasicString<char>("Could not save diesel rail scale"));
+            settingsStatus("Could not save diesel rail scale");
             return true;
         }
         rail_scale_=changed;
-        updateModel(118u,bmw::BasicString<char>(""));
+        settingsStatus("");
         updateSettings();
         updateAssignments();
         return true;
@@ -216,8 +221,8 @@ public:
     template <bool Hidden> bool hideEmissions(const bmw::Parcel&) {
         const bool before=hide_emissions_;
         hide_emissions_=Hidden;
-        if (saveAssignments()) assignmentsChanged();
-        else { hide_emissions_=before;updateModel(118u,bmw::BasicString<char>("Could not save emissions setting")); }
+        if (saveAssignments()) { settingsStatus("");assignmentsChanged(); }
+        else { hide_emissions_=before;settingsStatus("Could not save emissions setting"); }
         return true;
     }
     void reapCollector() {
@@ -359,6 +364,7 @@ bool BoostDeck::onInit() {
     }
     preferences_.load(kPreferences, sizeof kColorNames / sizeof kColorNames[0]);
     rail_scale_.load(kRailScalePreferences);
+    settingsStatus("");
     updateSettings();
     updateAssignments();
     if (fd_>=0) {

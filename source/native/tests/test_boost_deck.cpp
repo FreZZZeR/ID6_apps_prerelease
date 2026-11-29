@@ -223,6 +223,9 @@ static void railScaleChecks(BoostDeck& app) {
     app.testAction(2401);
     fail_rail_scale=true;app.testAction(2560);fail_rail_scale=false;
     assert(app.texts[118]=="Could not save diesel rail scale" && app.bools[5162]);
+    assert(app.properties[std::make_pair(118u,3u)]);
+    app.testAction(2562);
+    assert(app.texts[118].empty() && !app.properties[std::make_pair(118u,3u)]);
     assert(app.images[325]==55016 && collectorLaunches()==launched);
 
     assert(app.testState(518,11,23,1));app.testAction(600+BD_RAIL);finishStopped(app);
@@ -267,6 +270,7 @@ static void splitUnitChecks(BoostDeck& app) {
     assert(diesel);
     for (unsigned slot=0;slot<kBoostDeckSlots;++slot) assignSignal(app,slot,BD_MAP);
     assert(app.texts[308]=="--" && app.texts[380].empty());
+    assert(app.texts[118].empty() && !app.properties[std::make_pair(118u,3u)]);
     app.testAction(2402);sampleValue(app,BD_MAP,230);
     for (unsigned slot=0;slot<8;++slot) assert(app.texts[300u+slot]=="230.0 kPa");
     assert(app.texts[308]=="230.0" && app.texts[380]=="kPa");
@@ -310,6 +314,13 @@ int main() {
     bmw::IDispatcher dispatcher;bmw::Bundle bundle;bmw::RHMIInterfaceVersion version={1};
     BoostDeck app(dispatcher,bmw::BasicString<char>("BoostDeck"),1,0,version,bundle,bundle);
     assert(app.onInit());
+    assert(app.texts[118].empty() && !app.properties[std::make_pair(118u,3u)]);
+    assert(app.texts[1880]=="DCT temp (exp.): Off");
+    fail_assignments=true;app.testAction(504);fail_assignments=false;
+    assert(app.texts[118]=="Could not save emissions setting" && app.properties[std::make_pair(118u,3u)]);
+    app.testAction(504);
+    assert(app.texts[118].empty() && !app.properties[std::make_pair(118u,3u)]);
+    app.testAction(505);
     assert(app.texts[360]=="Engine profile: N57");
     assert(app.texts[123]=="Gauge style: Circular dials");
     assert(app.testState(100,11,23,1));tick(app);assert(collectorLaunches()==0);

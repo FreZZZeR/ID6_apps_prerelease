@@ -26,6 +26,8 @@ assets: | build
 	$(PYTHON) -c 'import sys; sys.path.insert(0, "../tools"); import make_drive_apps; make_drive_apps.shift_app()'
 	mv manifests/ShiftDeck_ALL_Images.zip build/shift-base.zip
 	$(PYTHON) ../tools/extend_shift_n57.py --images build/shift-base.zip --images-out manifests/ShiftDeck_ALL_Images.zip
+	$(PYTHON) ../tools/launch_art.py
+	$(PYTHON) ../tools/engine_codes_art.py
 	$(PYTHON) ../tools/make_n57_dashboards.py
 	$(PYTHON) ../tools/make_warmdeck.py
 	$(PYTHON) ../tools/make_hybrid_and_mg.py
@@ -201,3 +203,5 @@ test-n57-support: $(N57_TESTS) build/boostdeck-collector build/boostdeck-n57 bui
 	$(PYTHON) -B tests/test_n57_dashboards.py
 	$(PYTHON) -B tests/test_worker_pid.py
 	$(PYTHON) -B ../tools/test_boost_scale_resources.py
+	$(PYTHON) -B ../tools/test_launch_codes_layout.py
+	$(PYTHON) -B ../tools/test_shift_layout.py

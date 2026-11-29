@@ -128,7 +128,7 @@ class N57DashboardTest(unittest.TestCase):
         page = app.find("hmiStates/hmiState[@id='111']")
         self.assertEqual(page.get("text"), "PowerDeck - RPM curves")
         components = page.find("components")
-        self.assertEqual(len(components), 52)
+        self.assertEqual(len(components), 50)
         for series in range(2):
             for line in range(24):
                 index = series * 24 + line
@@ -137,23 +137,20 @@ class N57DashboardTest(unittest.TestCase):
                 properties = {int(item.get("id")): item.get("value") for item in image.findall("properties/property")}
                 self.assertEqual([int(properties[key]) for key in (20, 21, 9, 10)], [graph.SAVED_LEFT + line * graph.SAVED_STEP, 30, 64, 3])
         self.assertEqual(app.find("models/imageIdModel[@id='2499']").get("imageId"), "64300")
-        # Rasterized axes plus two dynamic peak labels stay under the 64-component ceiling.
+        # Curves stay clear; the footer is the only dynamic peak summary.
         self.assertEqual([node.get("model") for node in components.findall("label")],
-                         ["2500", "2510", "2520"])
-        self.assertIsNotNone(app.find("models/raDataModel[@id='2510']"))
-        self.assertIsNotNone(app.find("models/raDataModel[@id='2520']"))
-        for component, width, height in ((4190, 150, 34), (4191, 280, 26)):
-            peak = components.find(f"label[@id='{component}']")
-            properties = {int(item.get("id")): item.get("value")
-                          for item in peak.findall("properties/property")}
-            self.assertEqual([int(properties[key]) for key in (20, 21, 9, 10)],
-                             [graph.SAVED_LEFT, graph.SAVED_TOP, width, height])
-            self.assertEqual(properties[3], "false")
+                         ["2500"])
+        self.assertIsNone(app.find("models/raDataModel[@id='2510']"))
+        self.assertIsNone(app.find("models/raDataModel[@id='2520']"))
         footer = components.find("label[@id='4181']")
         properties = {int(item.get("id")): int(item.get("value")) for item in footer.findall("properties/property")
                       if item.get("id") in ("20", "21", "9", "10")}
         self.assertEqual([properties[key] for key in (20, 21, 9, 10)], [0, 370, layout.WIDTH, 50])
-        self.assertEqual(len(app.find("hmiStates/hmiState[@id='110']/components")), 50)
+        self.assertIsNone(app.find("hmiStates/hmiState[@id='110']"))
+        self.assertIsNone(app.find("actions/hmiAction[@id='162']"))
+        self.assertEqual([button.get("text") for button in app.findall("hmiStates/hmiState[@id='100']/optionComponents/button")],
+                         ["Start measurement", "Stop and save", "Saved measurement"])
+        self.assertFalse(any(2000 <= int(model.get("id")) <= 2300 for model in app.find("models")))
         for state in app.findall("hmiStates/hmiState"):
             for component in state.findall("components/*"):
                 properties = {int(item.get("id")): item.get("value") for item in component.findall("properties/property")}
@@ -167,6 +164,7 @@ class N57DashboardTest(unittest.TestCase):
     def test_saved_slope_bitmaps_preserve_series_and_geometry(self):
         images = dict(graph.bitmaps())
         with ZipFile(NATIVE / "manifests/PowerDeck_ALL_Images.zip") as archive:
+            self.assertFalse(any(61000 <= int(Path(name).stem) < 63000 for name in archive.namelist()))
             for identifier, expected in images.items():
                 actual = Image.open(BytesIO(archive.read(f"{identifier}.png"))).convert("RGBA")
                 self.assertEqual(actual.size, expected.size, identifier)

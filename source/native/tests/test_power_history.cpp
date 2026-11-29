@@ -15,7 +15,7 @@ int main() {
     invalid=point(2000);invalid.kw+=1;assert(!history.push(invalid));
     for(unsigned i=1;i<PowerHistory::Capacity;++i) assert(history.push(point(1000+i*250)));
     assert(!history.push(point(200000)) && history.size()==PowerHistory::Capacity);
-    assert(history.push(point(200000),true) && history.at(0).ms==1250);
+    assert(history.at(0).ms==1000 && history.at(599).ms==150750);
     char path[]="/tmp/id6-power-history-XXXXXX";int fd=mkstemp(path);assert(fd>=0);close(fd);
     assert(history.save(path));PowerHistory restored;assert(restored.load(path));
     assert(restored.size()==history.size() && restored.at(0).ms==0);
@@ -30,19 +30,6 @@ int main() {
     }
     unlink(path);
     history.clear();assert(!history.save(path));
-    PowerPlot plot;
-    for(unsigned i=0;i<49;++i) assert(history.push(point(1000+i*250,i*125)));
-    plot.build(history,1000,13000);int a,b;
-    assert(plot.segment(history,0,0,a,b) && a==64 && b==60);
-    assert(plot.segment(history,0,PowerPlot::Segments-1,a,b) && b==0);
-    history.clear();assert(history.push(point(1000)) && history.push(point(4000)));
-    plot.build(history,1000,145000);assert(!plot.segment(history,0,0,a,b));
-    history.clear();
-    for(unsigned i=0;i<=20;++i) assert(history.push(point(1000+i*1000,1000+i*100)));
-    plot.build(history,1000,21000);
-    unsigned lines=0;
-    for(unsigned i=0;i<PowerPlot::Segments;++i) if(plot.segment(history,0,i,a,b)) ++lines;
-    assert(lines==PowerPlot::Segments && history.size()==21);
     bd_frame frame;memset(&frame,0,sizeof frame);frame.sent_ms=10000;
     const unsigned channels[]={BD_RPM,BD_TORQUE,BD_POWER};
     for(unsigned i=0;i<3;++i){frame.valid|=BD_BIT(channels[i]);frame.age_ms[channels[i]]=500;}
@@ -52,5 +39,5 @@ int main() {
     frame.age_ms[BD_RPM]=499;assert(!powerPointFromFrame(frame,10001,sample));frame.age_ms[BD_RPM]=500;
     assert(!powerPointFromFrame(frame,13000,sample) && !powerPointFromFrame(frame,9999,sample));
     frame.demo=1;assert(!powerPointFromFrame(frame,10001,sample));
-    puts("Power history: coherent samples, limits, CSV roundtrip/rejection, real-time bins and gaps OK");
+    puts("Power history: coherent samples, bounded recording, CSV roundtrip/rejection OK");
 }

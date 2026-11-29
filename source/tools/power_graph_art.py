@@ -1,15 +1,9 @@
 """PowerDeck graph from ordinary RHMI images; no unverified bitmap API."""
-from io import BytesIO
 import xml.etree.ElementTree as ET
 from PIL import Image, ImageDraw
 import shift_art
 from content_layout import WIDTH
 
-BASE, EMPTY, BACKGROUND = 61000, 61387, 61388
-HEIGHT, POINTS, LEFT = 64, 17, 140
-STEP = (WIDTH - LEFT - 4) // (POINTS - 1)
-ROWS = (20, 130, 240)
-COLORS = ("#7bd2ff", "#ffab55", "#77d7a4")
 SAVED_BASE, SAVED_EMPTY, SAVED_BACKGROUND_BASE = 63000, 64202, 64300
 SAVED_HEIGHT, SAVED_POINTS, SAVED_LEFT, SAVED_TOP = 300, 25, 70, 30
 SAVED_STEP = (WIDTH - SAVED_LEFT - 154) // (SAVED_POINTS - 1)
@@ -67,27 +61,6 @@ def saved_background(kw_max):
 
 
 def bitmaps():
-    for series, color in enumerate(COLORS):
-        for delta in range(-HEIGHT, HEIGHT + 1):
-            image = Image.new("RGBA", (STEP + 1, abs(delta) + 3))
-            draw = ImageDraw.Draw(image)
-            first = 1 if delta >= 0 else 1 - delta
-            second = 1 + delta if delta >= 0 else 1
-            draw.line((0, first, STEP, second), fill=color, width=2)
-            yield BASE + series * 129 + delta + HEIGHT, image
-    yield EMPTY, Image.new("RGBA", (1, 1))
-    image = Image.new("RGBA", (WIDTH, 340))
-    draw = ImageDraw.Draw(image)
-    for series, (name, scale) in enumerate((("RPM", "0 .. 6000"), ("Nm", "-300 .. 1000"), ("kW calc.", "-200 .. 700"))):
-        y = ROWS[series]
-        draw.text((4, y + 3), name, font=shift_art.font(28), fill=COLORS[series])
-        draw.text((4, y + 39), scale, font=shift_art.font(19), fill="#a9b9c9")
-        for row in (0, HEIGHT // 2, HEIGHT):
-            draw.line((LEFT, y + row, LEFT + (POINTS - 1) * STEP, y + row), fill="#344455")
-        for column in range(0, POINTS, 8):
-            x = LEFT + column * STEP
-            draw.line((x, y, x, y + HEIGHT), fill="#263644")
-    yield BACKGROUND, image
     for series, color in enumerate(SAVED_COLORS):
         for delta in range(-SAVED_HEIGHT, SAVED_HEIGHT + 1):
             image = Image.new("RGBA", (SAVED_IMAGE_WIDTH, abs(delta) + 3))
@@ -111,38 +84,15 @@ def augment(app):
     actions, models, states = (app.find(name) for name in ("actions", "models", "hmiStates"))
     for action in (160, 161):
         ET.SubElement(actions, "raAction", id=str(action))
-    for action, target in ((162, 110), (163, 111)):
-        ET.SubElement(actions, "hmiAction", id=str(action), target=str(target))
+    ET.SubElement(actions, "hmiAction", id="163", target="111")
     options = states.find("hmiState[@id='100']/optionComponents")
     if options is None:
         options = ET.SubElement(states.find("hmiState[@id='100']"), "optionComponents")
     for identifier, action, text in ((460, 160, "Start measurement"), (461, 161, "Stop and save"),
-                                     (462, 162, "Live graph"), (463, 163, "Saved measurement")):
+                                     (463, 163, "Saved measurement")):
         ET.SubElement(options, "button", id=str(identifier), action=str(action), text=text)
-    ET.SubElement(models, "imageIdModel", id="2299", imageId=str(BACKGROUND))
-    ET.SubElement(models, "raDataModel", id="2300", modelType="Richtext")
-    for line in range(3 * (POINTS - 1)):
-        ET.SubElement(models, "imageIdModel", id=str(2000 + line), imageId=str(EMPTY))
-    for state, title, component_base in ((110, "PowerDeck - Live graph", 3000),):
-        page = ET.SubElement(states, "hmiState", id=str(state), parentId="100", text=title)
-        options = ET.SubElement(page, "optionComponents")
-        for offset, action, caption in (((0, 160, "Start measurement"), (1, 161, "Stop and save")) if state==110 else ()):
-            ET.SubElement(options, "button", id=str(component_base + 200 + offset), action=str(action), text=caption)
-        components = ET.SubElement(page, "components")
-        background = ET.SubElement(components, "image", id=str(component_base + 180), model="2299")
-        position(background, 0, 0, WIDTH, 340)
-        for series in range(3):
-            for line in range(POINTS - 1):
-                i = series * (POINTS - 1) + line
-                part = ET.SubElement(components, "image", id=str(component_base + i), model=str(2000 + i))
-                position(part, LEFT + line * STEP, ROWS[series], STEP + 1, 3)
-        label = ET.SubElement(components, "label", id=str(component_base + 181), model="2300")
-        position(label, 0, 350, WIDTH, 50)
-
     ET.SubElement(models, "imageIdModel", id="2499", imageId=str(SAVED_BACKGROUND_BASE))
     ET.SubElement(models, "raDataModel", id="2500", modelType="Richtext")
-    ET.SubElement(models, "raDataModel", id="2510", modelType="Richtext")
-    ET.SubElement(models, "raDataModel", id="2520", modelType="Richtext")
     for line in range(2 * (SAVED_POINTS - 1)):
         ET.SubElement(models, "imageIdModel", id=str(2400 + line), imageId=str(SAVED_EMPTY))
     page = ET.SubElement(states, "hmiState", id="111", parentId="100", text="PowerDeck - RPM curves")
@@ -156,7 +106,3 @@ def augment(app):
             position(part, SAVED_LEFT + line * SAVED_STEP, SAVED_TOP, SAVED_IMAGE_WIDTH, 3)
     label = ET.SubElement(components, "label", id="4181", model="2500")
     position(label, 0, 370, WIDTH, 50)
-    for component, model, width, height in ((4190, 2510, 150, 34), (4191, 2520, 280, 26)):
-        peak = ET.SubElement(components, "label", id=str(component), model=str(model))
-        position(peak, SAVED_LEFT, SAVED_TOP, width, height)
-        peak.find("properties/property[@id='3']").set("value", "false")

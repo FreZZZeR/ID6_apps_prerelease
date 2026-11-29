@@ -29,6 +29,10 @@ class BoostScaleResources(unittest.TestCase):
             self.assertEqual(generated.read_bytes(), XML.read_bytes())
         self.assertEqual(generator.SETTINGS[8], ("Diesel rail display scale", 4))
 
+    def test_empty_settings_status_starts_hidden(self):
+        label = self.current.find(".//hmiState[@id='520']/components/label[@id='118']")
+        self.assertEqual(label.find("properties/property[@id='3']").get("value"), "false")
+
     def test_preserves_dashboard_geometry_and_existing_images(self):
         with ZipFile(ROOT.parent / "packages/dashboard.zip") as package:
             original = ET.fromstring(package.read("BoostDeck/BoostDeck.xml"))

@@ -103,6 +103,7 @@ int main() {
     bmw::IDispatcher dispatcher;bmw::Bundle bundle;bmw::RHMIInterfaceVersion version={1};
     PowerDeck app(dispatcher,bmw::BasicString<char>("PowerDeck"),1,0,version,bundle,bundle);
     assert(app.onInit());assert(app.texts[50]=="Data unavailable");
+    assert(!app.testState(110,11u,23u,1)); // Removed live graph cannot collect or register a view.
     /* A My Vehicle preview is visible without focus and must not read DDE. */
     app.testState(100,11u,23u,1);
     assert(launches==0 && !child_alive);
@@ -112,17 +113,17 @@ int main() {
     app.testAction(160);feed(app,sender);feed(app,sender);
     assert(app.texts[50]=="REC | Recording");
 
-    /* A short main-to-graph visibility gap must not stop the recording. */
+    /* A short visibility gap must not persist an unfinished recording. */
     app.testEvent(100,false);
     unsigned stale=app.testLastMessage(0x50575356u);
     assert(stale<app.messages.size() && app.messages[stale].delay==1000);
-    app.testEvent(110,true);app.testDeliver(stale);
+    app.testEvent(100,true);app.testDeliver(stale);
     assert(access(saved_path,F_OK)!=0);
     feed(app,sender);assert(app.texts[50]=="REC | Recording");
     feed(app,sender,4500,600,false); /* Mixed-age triples must not enter the CSV. */
 
     /* An actual app exit persists all captured points after its grace event. */
-    app.testEvent(110,false);app.testDeliver(app.testLastMessage(0x50575356u));
+    app.testEvent(100,false);app.testDeliver(app.testLastMessage(0x50575356u));
     assert(read_history().size()==3);
     app.testEvent(100,true);feed(app,sender);
     assert(app.texts[50]=="Measurement saved");
@@ -158,6 +159,15 @@ int main() {
     assert(app.texts[50]=="Measurement saved");
     app.onFinalize();assert(read_history().size()==1);
 
+    /* Saved opened from native OPTIONS must load the just-finished CSV before
+     * its first immutable graph render, even while the parent remains visible. */
+    assert(app.onInit());app.testEvent(100,true);app.testAction(160);feed(app,sender);
+    app.testState(100,1u,4u,0);
+    app.testEvent(111,true);
+    assert(read_history().size()==1 && !child_alive);
+    assert(app.texts[2500]=="Need a continuous rise in RPM");
+    app.onFinalize();
+
     /* Saved RPM curves use their own models and never change the stored samples. */
     PowerHistory curve;
     for(unsigned i=0;i<=16;++i) {
@@ -171,19 +181,16 @@ int main() {
     app.testEvent(111,true);
     assert(launches==chart_launches);
     assert(app.images[2499]==64300); /* Fixed 400 kW, 1000 Nm and corresponding metric PS. */
-    assert(app.texts[2510]=="600 Nm" && app.texts[2520]=="262 kW / 356 PS");
+    assert(app.texts.count(2510)==0 && app.texts.count(2520)==0);
     assert(app.texts[2500]=="Peaks: 600 Nm @ 3500 RPM | 262 kW / 356 PS @ 5000 RPM");
-    assert(app.properties[std::make_pair(4190u,3u)]==1u);
-    assert(app.properties[std::make_pair(4191u,3u)]==1u);
-    assert(app.properties[std::make_pair(4190u,20u)]>=PowerRpmPlot::Left);
-    assert(app.properties[std::make_pair(4191u,20u)]+280u<=
-           PowerRpmPlot::Left+PowerRpmPlot::Segments*PowerRpmPlot::Step);
+    assert(app.properties.count(std::make_pair(4190u,3u))==0);
+    assert(app.properties.count(std::make_pair(4191u,3u))==0);
     assert(app.images[2404]>=63000 && app.images[2404]<63601);
     assert(app.images[2428]>=63601 && app.images[2428]<64202);
     assert(app.properties[std::make_pair(4004u,21u)]==150u);
     assert(read_history().size()==17 && read_history().at(16).rpm==5000);
-    app.testEvent(111,false);app.testEvent(110,true);
-    assert(app.texts[2300]=="Waiting for live samples");
+    app.testEvent(111,false);app.testEvent(100,true);
+    assert(app.texts.count(2300)==0);
     app.onFinalize();assert(read_history().size()==17);
     curve.clear();
     for(unsigned i=0;i<=10;++i) {
@@ -194,8 +201,7 @@ int main() {
     assert(curve.save(production_path));
     assert(app.onInit());app.testEvent(111,true);
     assert(app.texts[2500].find("off scale")!=std::string::npos);
-    assert(app.texts[2510]=="1000 Nm" && app.properties[std::make_pair(4190u,3u)]==1u);
-    assert(app.texts[2520].empty() && app.properties[std::make_pair(4191u,3u)]==0u);
+    assert(app.texts.count(2510)==0 && app.texts.count(2520)==0);
     assert(app.images[2447]==64202); // No false power plateau at the plot ceiling.
     app.onFinalize();assert(read_history().at(10).kw>600);
 
@@ -268,7 +274,7 @@ int main() {
     app.onFinalize();
 
     /* Saved ignores Start, including while its main parent remains visible.
-     * Returning to live and explicitly starting a new run records only that run. */
+     * Returning to the dashboard and explicitly starting a new run records only that run. */
     assert(app.onInit());app.testEvent(100,true);app.testAction(160);feed(app,sender);
     app.testEvent(111,true);assert(!child_alive);
     const unsigned blocked_launches=launches;

@@ -3,12 +3,11 @@
 #include "power_rpm_plot.h"
 
 class PowerDeck : public N57Dashboard {
-    PowerHistory live_,recorded_,saved_;
+    PowerHistory recorded_,saved_;
     bool recording_;
-    unsigned graph_;
+    bool saved_review_;
     unsigned hidden_generation_;
-    uint64_t graph_due_;
-    enum { LineCount=PowerPlot::Segments*3 > PowerRpmPlot::Segments*2 ? PowerPlot::Segments*3 : PowerRpmPlot::Segments*2 };
+    enum { LineCount=PowerRpmPlot::Segments*2 };
     int line_image_[LineCount],line_y_[LineCount],line_height_[LineCount];
     char graph_caption_[192];
     char measurement_status_[64];
@@ -16,11 +15,10 @@ class PowerDeck : public N57Dashboard {
     void recordingChanged() {
         setUnfocusedCollection(recording_);
         setViewVisible(1u,viewActive(1u));
-        setViewVisible(2u,viewActive(2u));
     }
     void invalidateGraph() {
         for(unsigned i=0;i<LineCount;++i) line_image_[i]=line_y_[i]=line_height_[i]=-1;
-        graph_caption_[0]=0;graph_due_=0;
+        graph_caption_[0]=0;
     }
     void property(unsigned component,unsigned key,unsigned value) {
         bmw::Parcel parcel;parcel.writeUInt32(value);setProperty(component,key,parcel);
@@ -35,37 +33,33 @@ class PowerDeck : public N57Dashboard {
         return saved;
     }
     bool startMeasurement(const bmw::Parcel&) {
-        if (graph_==111 || !collectionEnabled() || !viewShown(1u|2u)) return true;
+        if (saved_review_ || !collectionEnabled() || !viewShown(1u)) return true;
         recorded_.clear();recording_=true;measurement_status_[0]=0;
         recordingChanged();render(bd_mono_ms());return true;
     }
     bool stopMeasurement(const bmw::Parcel&) { saveMeasurement();return true; }
-    template <unsigned State,unsigned Key> bool graphActivity(const bmw::Map<unsigned,bmw::Variant>& event) {
-        if (State==111 && Key==4u) {
+    template <unsigned Key> bool savedActivity(const bmw::Map<unsigned,bmw::Variant>& event) {
+        if (Key==4u) {
             bool value=false;
             if (!hmiStateBool(event,Key,value)) setCollectionEnabled(false);
             return true; // Saved review stays read-only underneath its native OPTIONS.
         }
-        const bool active=viewActivity(State==110 ? 2u : 4u,Key,event);
-        const bool show=State==111 ? viewShown(4u) : active;
-        if (State==111) {
-            bool value=false;
-            setCollectionEnabled(hmiStateBool(event,Key,value) && !show);
-        }
+        viewActivity(2u,Key,event);
+        const bool show=viewShown(2u);
+        bool value=false;
+        setCollectionEnabled(hmiStateBool(event,Key,value) && !show);
         if (show) {
-            graph_=State;invalidateGraph();
-            if (State==111) {
-                if (recording_) saveMeasurement();
-                saved_.clear();saved_.load(savedPath());
-            }
-        } else if (graph_==State) graph_=0;
-        setViewVisible(State==110 ? 2u : 4u,show,State==110);
+            if (recording_) saveMeasurement();
+            saved_.clear();saved_.load(savedPath());
+            invalidateGraph();
+        }
+        saved_review_=show;
+        setViewVisible(2u,show,false);
         return true;
     }
     virtual void packetReceived(const bd_frame& frame) {
         PowerPoint sample;
         if (!powerPointFromFrame(frame,bd_mono_ms(),sample)) return;
-        live_.push(sample,true);
         if (recording_) {
             recorded_.push(sample);
             if (recorded_.size()==PowerHistory::Capacity) saveMeasurement();
@@ -89,51 +83,6 @@ class PowerDeck : public N57Dashboard {
             snprintf(graph_caption_,sizeof graph_caption_,"%s",text);
         }
     }
-    void graphPeak(unsigned series,const PowerRpmPlot& plot,bool show) {
-        const unsigned component=4190u+series, model=2510u+series*10u;
-        bmw::Parcel visible(show);
-        setProperty(component,3u,visible);
-        if (!show) {
-            updateModel(model,bmw::BasicString<char>(""));
-            return;
-        }
-        const int width=series ? 280 : 150;
-        int x=plot.peakX(series)-width/2;
-        const int right=PowerRpmPlot::Left+PowerRpmPlot::Segments*PowerRpmPlot::Step;
-        if (x<PowerRpmPlot::Left) x=PowerRpmPlot::Left;
-        if (x+width>right) x=right-width;
-        const int point=plot.peakY(series), height=series ? 26 : 34;
-        int y=series ? point+4 : point-height-4;
-        if (y<PowerRpmPlot::Top) y=point+4;
-        if (y+height>PowerRpmPlot::Top+PowerRpmPlot::Height) y=point-height-4;
-        if (y<PowerRpmPlot::Top) y=PowerRpmPlot::Top;
-        property(component,20u,static_cast<unsigned>(x));
-        property(component,21u,static_cast<unsigned>(y));
-        char text[48];
-        if (series) snprintf(text,sizeof text,"%.0f kW / %.0f PS",plot.drawnPeakKw,
-                             PowerRpmPlot::metricHorsepower(plot.drawnPeakKw));
-        else snprintf(text,sizeof text,"%.0f Nm",plot.drawnPeakNm);
-        updateModel(model,bmw::BasicString<char>(text));
-    }
-    void drawLiveGraph(uint64_t now) {
-        PowerPlot plot;
-        plot.build(live_,now>20000 ? now-20000 : 0,now);
-        const unsigned top[]={20,130,240};
-        for(unsigned series=0;series<3;++series) for(unsigned line=0;line<PowerPlot::Segments;++line) {
-            const unsigned i=series*PowerPlot::Segments+line;
-            int a=0,b=0;
-            const bool valid=plot.segment(live_,series,line,a,b);
-            int asset=61387,y=static_cast<int>(top[series]),height=3;
-            if (valid) {
-                asset=61000+static_cast<int>(series)*129+(b-a)+PowerPlot::Height;
-                y+=a<b ? a : b;height=abs(b-a)+3;
-            }
-            graphLine(i,3000u+i,2000u+i,asset,y,height);
-        }
-        char caption[96];
-        snprintf(caption,sizeof caption,live_.size() ? "Last 20 s | %s" : "Waiting for live samples",recording_ ? "Recording" : "Live");
-        graphCaption(2300u,caption);
-    }
     void drawSavedGraph() {
         if (*graph_caption_) return; /* The loaded CSV is immutable while review is open. */
         PowerRpmPlot plot;plot.build(saved_);
@@ -146,9 +95,6 @@ class PowerDeck : public N57Dashboard {
             }
             graphLine(i,4000u+i,2400u+i,asset,y,height);
         }
-        const bool drawable=plot.validRun && plot.drawableSegments()!=0;
-        graphPeak(0,plot,drawable);
-        graphPeak(1,plot,drawable && plot.drawnPeakKw<=plot.kwMax);
         updateModel(2499u,bmw::ImageID(64300u));
         char caption[192];
         if (!saved_.size()) snprintf(caption,sizeof caption,"No saved measurement");
@@ -164,12 +110,6 @@ class PowerDeck : public N57Dashboard {
                       plot.peakNm,plot.peakNmRpm,plot.peakKw,
                       PowerRpmPlot::metricHorsepower(plot.peakKw),plot.peakKwRpm);
         graphCaption(2500u,caption);
-    }
-    void drawGraph(uint64_t now) {
-        if (!graph_ || now<graph_due_) return;
-        graph_due_=now+500; /* Bound RHMI updates independently from diagnostic sampling. */
-        if (graph_==111) drawSavedGraph();
-        else drawLiveGraph(now);
     }
     virtual void render(uint64_t now) {
         const unsigned signals[]={BD_RPM,BD_TORQUE,BD_POWER};
@@ -191,7 +131,7 @@ class PowerDeck : public N57Dashboard {
         if (recording_) label(any ? "REC | Recording" : "REC | No valid data");
         else if (*measurement_status_) label(measurement_status_);
         else label(any ? "Calculated from DDE torque" : "Data unavailable");
-        drawGraph(now);
+        if (saved_review_) drawSavedGraph();
     }
 public:
     // Only an explicit recording keeps polling through native OPTIONS or a visible preview.
@@ -200,7 +140,7 @@ public:
         : N57Dashboard(d,name,major,minor,version,config,resources,
               "/var/opt/hmi/data/ID5/Plugins/PowerDeck/boostdeck-collector-qnx",
               "/var/opt/hmi/data/ID5/Plugins/PowerDeck/gateway-ip.txt",42872u,
-              BD_BIT(BD_RPM)|BD_BIT(BD_TORQUE)|BD_BIT(BD_POWER)),recording_(false),graph_(0),hidden_generation_(0),graph_due_(0) { measurement_status_[0]=0;invalidateGraph(); }
+              BD_BIT(BD_RPM)|BD_BIT(BD_TORQUE)|BD_BIT(BD_POWER)),recording_(false),saved_review_(false),hidden_generation_(0) { measurement_status_[0]=0;invalidateGraph(); }
     virtual bool onFinalize() {
         if (recording_ && recorded_.size()) recorded_.save(savedPath());
         recording_=false;
@@ -213,7 +153,7 @@ public:
         return true;
     }
     virtual bool onInit() {
-        live_.clear();recorded_.clear();saved_.clear();recording_=false;graph_=0;measurement_status_[0]=0;invalidateGraph();
+        recorded_.clear();saved_.clear();recording_=false;saved_review_=false;measurement_status_[0]=0;invalidateGraph();
         if (!N57Dashboard::onInit()) return false;
         typedef bmw::Delegate<bool,const bmw::Parcel&> Action;
         Action action;action.m_obj=this;
@@ -221,10 +161,8 @@ public:
         action.m_exec=&Action::execImpl<PowerDeck,&PowerDeck::stopMeasurement>;addHandler(161u,action);
         typedef bmw::Delegate<bool,const bmw::Map<unsigned,bmw::Variant>&> StateAction;
         StateAction state;state.m_obj=this;
-        state.m_exec=&StateAction::execImpl<PowerDeck,&PowerDeck::graphActivity<110,23> >;addHandlerWithMap(110u,11u,state);
-        state.m_exec=&StateAction::execImpl<PowerDeck,&PowerDeck::graphActivity<110,4> >;addHandlerWithMap(110u,1u,state);
-        state.m_exec=&StateAction::execImpl<PowerDeck,&PowerDeck::graphActivity<111,23> >;addHandlerWithMap(111u,11u,state);
-        state.m_exec=&StateAction::execImpl<PowerDeck,&PowerDeck::graphActivity<111,4> >;addHandlerWithMap(111u,1u,state);
+        state.m_exec=&StateAction::execImpl<PowerDeck,&PowerDeck::savedActivity<23> >;addHandlerWithMap(111u,11u,state);
+        state.m_exec=&StateAction::execImpl<PowerDeck,&PowerDeck::savedActivity<4> >;addHandlerWithMap(111u,1u,state);
         return true;
     }
 };
