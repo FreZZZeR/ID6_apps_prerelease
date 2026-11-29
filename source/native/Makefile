@@ -148,6 +148,13 @@ build/test-gauges-extended: tests/test_gauges_extended.c $(CORE) $(HEADERS) | bu
 build/test-launch-deck: tests/test_launch_deck.cpp tests/dashboard_sdk/bmw_list.h src/plugins/launch_deck.cpp src/common/launch_records.h src/plugins/launch_assets.h src/plugins/hmi_state_activity.h build/launch_timer.o | build
 	$(CXX) -O2 -std=gnu++98 -Wall -Wextra -Werror -Itests/dashboard_sdk $(INCLUDES) tests/test_launch_deck.cpp build/launch_timer.o -o $@
 
+build/test-xdrive-status: tests/test_xdrive_status.cpp tests/dashboard_sdk/bmw_list.h src/plugins/xdrive_control.cpp src/common/plugin_factory.h src/common/diagnostic_gateway.h | build
+	$(CXX) -O2 -std=gnu++98 -Wall -Wextra -Werror -Itests/dashboard_sdk $(INCLUDES) $< -o $@
+
+.PHONY: test-xdrive-status
+test-xdrive-status: build/test-xdrive-status
+	./build/test-xdrive-status
+
 build/shift-deck-fast: src/workers/shift_deck_worker.c $(WORKER_COMMON) | build
 	$(HOST_LINK) -DNATIVE_FAST $(filter %.c,$^) -lm -o $@
 
@@ -163,7 +170,7 @@ build/test-boost-deck: tests/test_boost_deck.cpp tests/dashboard_sdk/bmw_list.h 
 build/test-boost-rail-scale: tests/test_boost_rail_scale.cpp src/plugins/boost_rail_scale.h src/common/gauge_preferences.h build/boost-test-core.o $(HEADERS) | build
 	$(CXX) -O2 -std=gnu++98 -Wall -Wextra -Werror $(INCLUDES) tests/test_boost_rail_scale.cpp build/boost-test-core.o -lm -o $@
 
-N57_TESTS = build/test-boostdeck-assignments build/test-boost-deck build/test-boost-rail-scale build/test-n57 build/test-drive-frame build/test-gauge-coexistence build/test-hud-dashboard build/test-shift-scale build/test-shift-window build/test-shift-deck build/test-shift-deck-smooth build/test-power-history build/test-power-rpm-plot build/test-power-deck build/test-hud-reader build/test-gauges-extended build/test-launch-deck
+N57_TESTS = build/test-boostdeck-assignments build/test-boost-deck build/test-boost-rail-scale build/test-n57 build/test-drive-frame build/test-gauge-coexistence build/test-hud-dashboard build/test-shift-scale build/test-shift-window build/test-shift-deck build/test-shift-deck-smooth build/test-power-history build/test-power-rpm-plot build/test-power-deck build/test-hud-reader build/test-gauges-extended build/test-launch-deck build/test-xdrive-status
 
 test: test-n57-support
 
@@ -176,6 +183,7 @@ test-n57-support: $(N57_TESTS) build/boostdeck-collector build/boostdeck-n57 bui
 	$(PYTHON) -B tests/test_n57_most.py
 	$(PYTHON) -B tests/test_n57_coexistence.py
 	$(PYTHON) -B tests/test_upstream_n57_ui.py
+	$(PYTHON) -B tests/test_xdrive_status_resources.py
 	$(PYTHON) -B tests/test_n57_dashboards.py
 	$(PYTHON) -B tests/test_worker_pid.py
 	$(PYTHON) -B ../tools/test_boost_scale_resources.py
