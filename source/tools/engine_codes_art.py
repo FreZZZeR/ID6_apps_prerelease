@@ -38,6 +38,14 @@ def place(node, rect):
 def description(path):
     tree = ET.parse(path)
     content = tree.find("pluginApp/hmiStates/hmiState[@id='101']/components")
+    if tree.find("pluginApp/models/imageIdModel[@id='95']") is None:
+        ET.SubElement(tree.find("pluginApp/models"), "imageIdModel", id="95", imageId=str(BACKGROUND))
+    if content.find("image[@model='95']") is None:
+        image = ET.Element("image", id="328", model="95")
+        content.insert(0, image)
+        properties = ET.SubElement(image, "properties")
+        ET.SubElement(properties, "property", id="2", value="false")
+        ET.SubElement(properties, "property", id="3", value="true")
     place(content.find("image[@model='95']"), (LEFT, TOP, WIDTH, HEIGHT))
     place(content.find("label[@model='80']"), (LEFT + 22, TOP + 3, WIDTH - 53, 48))
     for row in range(ROWS):

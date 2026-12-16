@@ -18,7 +18,7 @@ APPS = {
     "boostdeck": ("boostdeck-n57", 42860, 42971, 42975, (1 << 11) | 1),
     "shiftdeck": ("shift-deck", 42863, 42972, 42976, None),
     "launchdeck": ("shift-deck", 42871, 42973, 42977, None),
-    "powerdeck": ("boostdeck-n57", 42872, 42980, 42981, (1 << 11) | (1 << 37) | (1 << 38)),
+    "sportdeck": ("boostdeck-n57", 42872, 42980, 42981, (1 << 11) | (1 << 37) | (1 << 38) | 1 | (1 << 9) | (1 << 10)),
     "basediagnostik": ("boostdeck-n57", 42873, 42982, 42983, (1 << 7) | (1 << 9) | (1 << 10) | (1 << 39)),
 }
 
@@ -75,7 +75,7 @@ class App:
             data = self.data.recv(4096)
         except socket.timeout:
             return
-        if data.startswith(b"NBGA "):
+        if data.startswith(b"NBGB "):
             self.frames.append(int(data.split()[3]) != 0)
         else:
             magic, _, rpm, speed = struct.unpack("=QQii", data)
@@ -162,7 +162,7 @@ class CoexistenceTest(unittest.TestCase):
                 app = self.app(name, transport="auto", flags={"ID6_FAKE_AAD_INSTALLED": "1",
                                                               "ID6_FAKE_AAD_SHOWN": "1"})
                 expected = N57 if name in ("launchdeck", "basediagnostik") else N57 | RPM
-                if name == "boostdeck":
+                if name in ("boostdeck", "sportdeck"):
                     expected |= BOOST
                 self.assertTrue(self.until(lambda: any(app.frames) and self.sample(app, expected)), app.error)
                 self.assertIsNone(app.proc.poll())
@@ -180,9 +180,9 @@ class CoexistenceTest(unittest.TestCase):
                     self.assertGreater(value["boost_ms"], 0)
                 self.stop(app)
 
-    def test_power_base_launch_can_run_together_without_ipc_or_marker_collisions(self):
+    def test_sport_base_launch_can_run_together_without_ipc_or_marker_collisions(self):
         apps = [self.app(name, flags={"ID6_FAKE_AAD_INSTALLED": "1"})
-                for name in ("powerdeck", "basediagnostik", "launchdeck")]
+                for name in ("sportdeck", "basediagnostik", "launchdeck")]
         self.assertTrue(self.until(lambda: all(any(a.frames) and self.sample(a, N57) for a in apps)),
                         "\n".join(a.error for a in apps))
         for app in apps:
@@ -217,7 +217,7 @@ class CoexistenceTest(unittest.TestCase):
         self.stop(app)
 
     def test_sigterm_during_f303_read_is_clean_shutdown(self):
-        for name in ("shiftdeck", "powerdeck"):
+        for name in ("shiftdeck", "sportdeck"):
             with self.subTest(source=name):
                 # The fixture logs the chosen request before delaying its reply; cancel on that event.
                 app = self.app(name, delay=1000, stop_on_request="22F303")

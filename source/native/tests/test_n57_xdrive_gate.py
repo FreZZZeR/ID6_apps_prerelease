@@ -21,18 +21,21 @@ class N57XDriveGateTest(unittest.TestCase):
             env=dict(os.environ, NBTEVO_OWN_VIN=owner))
 
     @staticmethod
-    def gseries(dsc, current=1):
+    def gseries(dsc, current=1, status=False):
         mode = "62db32" + "00" * 7 + ("20" if current else "c0")
-        return [("22f150", ["62f150" + dsc]), ("22dbe1", ["62dbe101"]),
-                ("22db32", [mode])], ["29", "29", "19"]
+        prefix=[("22f150", ["62f150" + dsc])]
+        targets=["29"]
+        if not status:
+            prefix += [("22dbe1", ["62dbe101"])];targets += ["29"]
+        return prefix + [("22db32", [mode])], targets + ["19"]
 
     @staticmethod
-    def fseries(lmv="0f1480"):
+    def fseries(lmv="0f1480", current=1):
         tx = [("22f150", ["62f1500f1860"]), ("22dbe1", ["62dbe101"]),
               ("22f150", ["62f150" + lmv])]
         targets = ["29", "29", "19"]
         if lmv == "0f1480":
-            tx += [("224002", ["62400209c4200f"])]
+            tx += [("224002", ["62400209c4" + ("20" if current else "28") + "0f"])]
             targets += ["19"]
         return tx, targets
 
@@ -40,16 +43,17 @@ class N57XDriveGateTest(unittest.TestCase):
         for dsc in ("0f2510", "0f2850"):
             for value in (0, 1):
                 with self.subTest(dsc=dsc, value=value):
-                    tx, targets = self.gseries(dsc)
+                    tx, targets = self.gseries(dsc, current=not value)
                     # The helper rejects every extra request, including Mode 01,
                     # legacy DA2E, DDE reads and the DSC write 2E DBE1.
                     output = self.run_control(tx, targets, value=value)
-                    self.assertIn("N57 mode changes require DSC_25", output)
+                    expected="Cycle the ignition to restore AWD" if dsc=="0f2510" and value else "N57 mode changes require DSC_25"
+                    self.assertIn(expected, output)
 
     def test_pinned_n57_keeps_gseries_status_read_only(self):
         for dsc in ("0f2510", "0f2850"):
             with self.subTest(dsc=dsc):
-                tx, targets = self.gseries(dsc)
+                tx, targets = self.gseries(dsc, status=True)
                 self.assertEqual(self.run_control(tx, targets, status=True),
                                  "Transfer case reports AWD.\n")
 
@@ -61,13 +65,13 @@ class N57XDriveGateTest(unittest.TestCase):
                               self.run_control(tx, targets, value=value))
 
     def test_verified_drivetrain_still_requires_matching_dde_pin(self):
-        tx, targets = self.fseries()
-        tx += [("22f190", ["62f190" + VIN.encode().hex()]),
-               ("22f150", ["62f1500f14b0"]), ("224306", ["62430608"]),
-               ("22da27", ["62da27000100000000"]), ("22f150", ["62f150040506"])]
-        targets += ["12", "18", "18", "18", "12"]
         for value in (0, 1):
             with self.subTest(value=value):
+                tx, targets = self.fseries(current=not value)
+                tx += [("22f190", ["62f190" + VIN.encode().hex()]),
+                       ("22f150", ["62f1500f14b0"]), ("224306", ["62430608"]),
+                       ("22da27", ["62da27000100000000"]), ("22f150", ["62f150040506"])]
+                targets += ["12", "18", "18", "18", "12"]
                 self.assertIn("Needs engine running, stationary, and confirmed Park.",
                               self.run_control(tx, targets, value=value))
 
@@ -80,7 +84,7 @@ class N57XDriveGateTest(unittest.TestCase):
         for stale in (False, True):
             for value in (0, 1):
                 with self.subTest(stale=stale, value=value):
-                    tx, targets = self.fseries()
+                    tx, targets = self.fseries(current=not value)
                     tx += [("22f190", ["62f190" + VIN.encode().hex()]),
                            ("22f150", ["62f1500f14b0"]), ("224306", ["62430608"]),
                            ("22da27", ["62da27000100000000"]), ("22f150", ["62f150" + INDEX]),
@@ -117,7 +121,7 @@ class N57XDriveGateTest(unittest.TestCase):
         for dsc in ("0f2510", "0f2850"):
             for value in (0, 1):
                 with self.subTest(dsc=dsc, value=value):
-                    tx, targets = self.gseries(dsc)
+                    tx, targets = self.gseries(dsc, current=not value)
                     if dsc == "0f2510" and value:
                         self.assertIn("Cycle the ignition to restore AWD",
                                       self.run_control(tx, targets, value=value, pin=None))

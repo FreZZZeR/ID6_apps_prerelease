@@ -62,7 +62,7 @@ class Worker:
                 continue
             if self.name == "boostdeck-n57":
                 p = packet.decode().split()
-                assert p[0] == "NBGA", p
+                assert p[0] == "NBGB", p
                 self.frames.append({"valid": int(p[3]), "sent": int(p[2]),
                                     "values": list(map(float, p[5::2])), "ages": list(map(int, p[6::2]))})
             else:
@@ -190,7 +190,7 @@ class N57MostTest(unittest.TestCase):
 
     def replay_drive_ui(self, speed_only, frames):
         trace = "".join(f'{f["sampled"]} {f["received"]} {f["rpm"]} {f["speed"]}\n' for f in frames)
-        apps = ("test-launch-deck",) if speed_only else ("test-shift-deck", "test-shift-deck-smooth")
+        apps = ("test-launch-deck-n57",) if speed_only else ("test-shift-deck-n57", "test-shift-deck-smooth")
         for app in apps:
             result = subprocess.run([BUILD / app, "--most-replay"], input=trace, text=True,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=5)

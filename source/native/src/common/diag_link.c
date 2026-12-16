@@ -355,8 +355,8 @@ static int xdrive_control_request(struct diag_link *l, unsigned ecu, const unsig
     return 0;
 }
 
-/* Only DME is enabled by default. A loop worker normally leases each request; a
- * multi-request sequence or one-shot keeps its existing lease until end or shutdown. */
+/* Non-DME MOST reads retain upstream routing; known xDrive reads require opt-in.
+ * A multi-request sequence keeps its lease until end or shutdown. */
 static int most_request_link(struct diag_link *l, unsigned ecu, const unsigned char *uds, unsigned n,
                              const unsigned char *prefix, unsigned pn, unsigned char *reply, unsigned cap,
                              unsigned timeout_ms, unsigned *negative) {
@@ -364,8 +364,10 @@ static int most_request_link(struct diag_link *l, unsigned ecu, const unsigned c
     enum most_rc rc;
     int lock = -1;
     if (l->lost) return -1;
-    if (!diag_running || n == 0 || n > 16 ||
-        (ecu != MOST_ECU_DME && !l->xdrive_control && !(l->xdrive_status && xdrive_status_read(ecu,uds,n)))) return -3;
+    if (!diag_running || n == 0 || n > 16 || ecu > UINT8_MAX) return -3;
+    if (!l->xdrive_control && !l->xdrive_status && xdrive_status_read(ecu,uds,n)) return -3;
+    if (ecu != MOST_ECU_DME && !l->xdrive_control && !l->xdrive_status && uds[0] != 0x22 &&
+        !(l->cfg.transport == DIAG_AUTO_LIGHTING && ecu == 0x40)) return -3;
     if (l->cfg.kind == DIAG_LOOP && !l->transaction) {
         pause_until(l->most_yield_until);   /* a yield does not count against the 300 ms */
         if ((lock = take_lease(LOOP_LEASE_WAIT_MS)) < 0) return -3;

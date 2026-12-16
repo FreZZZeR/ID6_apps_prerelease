@@ -34,17 +34,17 @@ class XDriveMostStatusTest(unittest.TestCase):
                 sock.bind(('127.0.0.1', port))
 
     def test_status_falls_back_and_addresses_each_ecu(self):
-        for mode, label in [('xdrive-awd', 'AWD'), ('xdrive-rwd', 'RWD')]:
+        for mode, label in [('xdrive-awd', 'AWD'), ('xdrive-rwd', 'RWD'), ('xdrive-short', 'AWD')]:
             with self.subTest(mode=mode):
                 result = self.run_worker(mode)
                 self.assertEqual(result.stdout, f'Transfer case reports {label}.\n')
-                self.assertIn('Experimental MOST status (read-only).', result.stderr)
+                # A status read never probes DSC control access or issues a write.
                 self.assertEqual(re.findall(r'FAKE-XDRIVE ecu=(\w+) q=(\w+)', result.stderr),
-                                 [('29', '22F150'), ('29', '22DBE1'), ('19', '22F150'), ('19', '224002')])
+                                 [('29', '22F150'), ('19', '22F150'), ('19', '224002')])
                 self.assert_closed(result)
 
-    def test_refused_silent_short_wrong_ecu_and_engine_off_never_report_mode(self):
-        for mode in ('xdrive-refused', 'xdrive-silent', 'xdrive-short', 'xdrive-mismatch', 'xdrive-off', 'xdrive-unknown'):
+    def test_refused_silent_wrong_ecu_and_unknown_lmv_never_report_mode(self):
+        for mode in ('xdrive-refused', 'xdrive-silent', 'xdrive-mismatch', 'xdrive-off', 'xdrive-unknown'):
             with self.subTest(mode=mode):
                 result = self.run_worker(mode)
                 self.assertTrue(result.stdout.strip(), result.stderr)
@@ -55,7 +55,7 @@ class XDriveMostStatusTest(unittest.TestCase):
 
     def test_unpinned_mode_change_never_opens_most(self):
         result = self.run_worker(action='--drive-mode', pin=None)
-        self.assertIn('MOST control requires a pinned N57 profile', result.stdout)
+        self.assertIn('No mode change sent.', result.stdout)
         self.assertNotIn('FAKE-MOST', result.stderr)
         self.assertNotIn('FAKE-XDRIVE', result.stderr)
 

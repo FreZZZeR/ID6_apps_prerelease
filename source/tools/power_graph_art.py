@@ -1,4 +1,4 @@
-"""PowerDeck graph from ordinary RHMI images; no unverified bitmap API."""
+"""SportDeck's saved RPM curves, using ordinary RHMI images."""
 import xml.etree.ElementTree as ET
 from PIL import Image, ImageDraw
 import shift_art
@@ -95,7 +95,7 @@ def augment(app):
     ET.SubElement(models, "raDataModel", id="2500", modelType="Richtext")
     for line in range(2 * (SAVED_POINTS - 1)):
         ET.SubElement(models, "imageIdModel", id=str(2400 + line), imageId=str(SAVED_EMPTY))
-    page = ET.SubElement(states, "hmiState", id="111", parentId="100", text="PowerDeck - RPM curves")
+    page = ET.SubElement(states, "hmiState", id="111", parentId="100", text="SportDeck - RPM curves")
     components = ET.SubElement(page, "components")
     background = ET.SubElement(components, "image", id="4180", model="2499")
     position(background, 0, 0, WIDTH, 370)

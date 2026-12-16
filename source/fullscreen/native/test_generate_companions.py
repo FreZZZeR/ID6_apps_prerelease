@@ -28,7 +28,8 @@ class CompanionTextTest(unittest.TestCase):
             for line in header.splitlines():
                 if re.match(r'\s*\{42, ', line):
                     values = json.loads('['+line.strip().rstrip(',')[1:-1]+']')
-                    pages[values[1]] = values
+                    if values[1] != 64800:
+                        pages[values[1]] = values
             xml = ET.parse(Path(directory)/'ID6FullXDriveControl.xml')
         self.assertEqual(set(pages), {100, 101, 102})
         for state, values in pages.items():
@@ -36,11 +37,35 @@ class CompanionTextTest(unittest.TestCase):
             self.assertEqual(values[7], '' if state == 100 else SAFETY)
         return xml
 
+    def test_sport_saved_curves_keep_the_native_renderer_and_image_database(self):
+        spec = importlib.util.spec_from_file_location('sport_companions', HERE/'generate-companions.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        original = ET.parse(NATIVE/'manifests/SportDeck.xml')
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(module, 'generated', Path(directory)), \
+                patch.object(module, 'apps', [('SportDeck', 44, 246, 239)]):
+            module.generate(NATIVE)
+            tree = ET.parse(Path(directory)/'ID6FullSportDeck.xml')
+            saved = tree.find(".//hmiState[@id='111']")
+            self.assertEqual(ET.tostring(saved).strip(),
+                             ET.tostring(original.find(".//hmiState[@id='111']")).strip())
+            self.assertIsNotNone(saved.find("components/image[@model='2499']"))
+            manifest = ET.parse(Path(directory)/'ID6FullSportDeck.manifest')
+            self.assertEqual(manifest.findtext('.//ImageDBFile'),
+                             '{pluginDir}/ID6FullSportDeck_ALL_Images.zip')
+            header = (Path(directory)/'companions.h').read_text()
+            self.assertRegex(header, r'\{44, 100, 112,')
+            self.assertRegex(header, r'\{44, 111, 0,')
+        surface = (HERE/'src/companion_surface.h').read_text()
+        self.assertIn('ID6_MENU_SURFACE==surface_sport && page==111', surface)
+
     def test_native_multiline_pages_keep_status_and_safety(self):
         xml = self.generate(NATIVE)
         for state in (100, 101, 102):
             self.assertIsNotNone(xml.find(f".//hmiState[@id='{state}']/components/list[@model='50']"))
-        self.assertIsNotNone(xml.find(".//models/raListModel[@id='51']"))
+        self.assertIsNotNone(xml.find(".//models/raDataModel[@id='51']"))
+        self.assertIsNotNone(xml.find(".//models/raDataModel[@id='52']"))
 
     def test_legacy_label_pages_remain_supported(self):
         with tempfile.TemporaryDirectory() as directory:

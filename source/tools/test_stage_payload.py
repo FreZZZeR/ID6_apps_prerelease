@@ -41,12 +41,15 @@ class StagePayloadTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             repo, helper, installer, full, entry, name = self.fixture(Path(directory))
             candidate = Path(directory) / 'candidate.zip'
-            power = {'PowerDeck.manifest': b'verified candidate fixture'}
-            with patch.object(stage, 'GROUPS', {'powerdeck': ('PowerDeck',)}), \
-                    patch.object(stage, 'candidate_apps', return_value={'PowerDeck': power}) as verify:
+            sport = {'SportDeck.manifest': b'verified candidate fixture',
+                     'SportDeck.xml': b'<pluginApps><pluginApp><hmiStates><hmiState id="100"><components /></hmiState></hmiStates></pluginApp></pluginApps>',
+                     'boostdeck-collector-qnx': b'candidate worker'}
+            with patch.object(stage, 'GROUPS', {'sportdeck': ('SportDeck',)}), \
+                    patch.object(stage, 'candidate_apps', return_value={'SportDeck': sport}) as verify, \
+                    patch.object(stage, 'preview_directory'):
                 stage.stage(repo, helper, installer, candidate, fullscreen=full, entrynav=entry)
             verify.assert_called_once_with(candidate, repo)
-            self.assertEqual((installer / 'payload/PowerDeck/PowerDeck.manifest').read_bytes(), power['PowerDeck.manifest'])
+            self.assertEqual((installer / 'payload/SportDeck/SportDeck.manifest').read_bytes(), sport['SportDeck.manifest'])
             self.assertTrue((installer / 'payload/layouts/800x480/ID6Fixture.xml').is_file())
             compact = installer / 'payload/entrynav/800x480'
             self.assertEqual(json.loads((compact / 'SHA256.json').read_text())[name], sha256((compact / name).read_bytes()).hexdigest())
@@ -61,7 +64,7 @@ class StagePayloadTest(unittest.TestCase):
             repo, helper, installer, full, entry, name = self.fixture(Path(directory))
             stale = installer / 'payload/PowerDeck';stale.mkdir(parents=True)
             (stale / 'old').write_bytes(b'stale')
-            with patch.object(stage, 'GROUPS', {'powerdeck': ('PowerDeck',)}):
+            with patch.object(stage, 'GROUPS', {}), patch.object(stage, 'preview_directory'):
                 stage.stage(repo, helper, installer, fullscreen=full, entrynav=entry)
             self.assertFalse(stale.exists())
             self.assertTrue((installer / 'payload/ID6Fixture/ID6Fixture.xml').is_file())

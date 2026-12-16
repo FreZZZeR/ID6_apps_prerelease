@@ -1,4 +1,5 @@
 #include "boostdeck_assignments.h"
+#include "../../fullscreen/native/src/boost_layout.h"
 #include <assert.h>
 #include <unistd.h>
 
@@ -43,6 +44,44 @@ int main() {
         loadBoostDeckAssignments(path,signals,diesel,hidden,true);
         assert(!diesel && !hidden && signals[1][0]==BD_BOOST);
     }
+    /* Upstream B1/B2 appended intercooler coolant at 31, independently of
+     * whether this car later acquires an N57 pin. Persist it as the new IC ID. */
+    for (unsigned version=1;version<=2;++version) {
+        unsigned char legacy[25]={'B',static_cast<unsigned char>(version),1};
+        const unsigned stride=version==1 ? 11 : 9;
+        const size_t length=3+2*stride;
+        for (unsigned p=0;p<2;++p) for (unsigned i=0;i<stride;++i)
+            legacy[3+p*stride+i]=static_cast<unsigned char>(i==0 ? 31 : BD_RPM);
+        assert(savePersistentBytes(path,legacy,length));
+        assert(loadBoostDeckAssignments(path,signals,diesel,hidden,true));
+        assert(signals[0][0]==BD_IC_COOLANT && signals[1][0]==BD_IC_COOLANT);
+        BoostLayout fullscreen;
+        assert(fullscreen.load(path));
+        assert(fullscreen.signal[0][0]==BD_IC_COOLANT && fullscreen.signal[1][0]==BD_IC_COOLANT);
+        assert(fullscreen.save(path));
+        assert(loadBoostDeckAssignments(path,signals,diesel,hidden));
+        assert(signals[0][0]==BD_IC_COOLANT && signals[1][0]==BD_IC_COOLANT);
+        legacy[3]=32;assert(savePersistentBytes(path,legacy,length));
+        assert(!loadBoostDeckAssignments(path,signals,diesel,hidden));
+        assert(!fullscreen.load(path) && fullscreen.signal[0][0]==BD_IC_COOLANT);
+    }
+    /* The N57 fork introduced DPF 31 together with B3. B3/B4/B5 must not
+     * be reinterpreted as upstream IC, including fullscreen read/save. */
+    for (unsigned version=3;version<=5;++version) {
+        unsigned char saved[59]={'B',static_cast<unsigned char>(version),1,1,0};
+        const unsigned offset=version==4 ? 5 : 4,pages=version==4 ? 3 : 1;
+        const size_t length=offset+2*pages*kBoostDeckSlots;
+        for (unsigned i=offset;i<length;++i) saved[i]=BD_DPF_SOOT;
+        assert(savePersistentBytes(path,saved,length));
+        assert(loadBoostDeckAssignments(path,signals,diesel,hidden,true));
+        assert(diesel && hidden && signals[0][0]==BD_DPF_SOOT && signals[1][0]==BD_DPF_SOOT);
+        BoostLayout fullscreen;
+        assert(fullscreen.load(path) && fullscreen.hideEmissions);
+        assert(fullscreen.signal[0][0]==BD_DPF_SOOT && fullscreen.signal[1][0]==BD_DPF_SOOT);
+        assert(fullscreen.save(path));
+        assert(loadBoostDeckAssignments(path,signals,diesel,hidden));
+        assert(diesel && hidden && signals[0][0]==BD_DPF_SOOT && signals[1][0]==BD_DPF_SOOT);
+    }
     assert(unlink(path)==0);
-    puts("BoostDeck single-panel settings: B1-B5 validation, B4 startup migration and N57 availability OK");
+    puts("BoostDeck settings: B1/B2 IC migration, B3-B5 DPF and fullscreen roundtrips, B4 startup migration and N57 availability OK");
 }

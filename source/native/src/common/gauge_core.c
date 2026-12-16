@@ -45,6 +45,19 @@ int bd_decode_did(unsigned did, const unsigned char *p, size_t n, double *out) {
     return 1;
 }
 
+int bd_decode_scaled(unsigned width, int is_signed, const unsigned char *p, size_t n,
+                      double mul, double div, double add, double lo, double hi, double *out) {
+    unsigned r; long v; double x;
+    if (!p || !out || (width != 1 && width != 2) || n != width || div == 0) return 0;
+    r = width == 1 ? p[0] : ((unsigned)p[0] << 8) | p[1];
+    if (r == (width == 1 ? 0xFFu : 0xFFFFu)) return 0; /* all-ones: unavailable, as with the DIDs above */
+    v = is_signed ? (width == 1 ? (signed char)r : (short)r) : (long)r;
+    x = (double)v * mul / div + add;
+    if (!isfinite(x) || x < lo || x > hi) return 0;
+    *out = x;
+    return 1;
+}
+
 /* Mode 01 data bytes only, after the 41 <pid> prefix. SAE J1979 formulas.
    Read at idle on an F22 M240i (B58 Gen 1, NBTevo_S19322I): 5C 94 -> 108 C,
    42 39 F8 -> 14.840 V, both agreeing with the car. */
@@ -61,6 +74,9 @@ int bd_decode_obd(unsigned pid, const unsigned char *p, size_t n, double *out) {
     case 0x0e:
         if (n != 1) return 0;
         x = p[0] / 2.0 - 64; lo = -64; hi = 63.5; break;
+    case 0x24: /* wide-range O2 sensor 1: lambda in the first two bytes, its voltage after */
+        if (n != 4) return 0;
+        x = (((unsigned)p[0] << 8) | p[1]) / 32768.0; lo = 0; hi = 2; break;
     case 0x3c: case 0x43: case 0x44:
         if (n != 2) return 0;
         x = ((unsigned)p[0] << 8) | p[1];
@@ -130,7 +146,7 @@ int bd_encode(const bd_frame *f, char *out, size_t len) {
     unsigned i;
     char radix[NUMERIC_RADIX_SIZE], number[BD_MAX_PACKET];
     if (!f || !out || !len || !numeric_radix(radix)) return -1;
-    const char *version = "NBGA";
+    const char *version = "NBGB";
     n = snprintf(out, len, "%s %lu %u %llu %llu", version,
                  (unsigned long)f->seq, f->demo, (unsigned long long)f->valid,
                  (unsigned long long)f->sent_ms);
@@ -197,9 +213,24 @@ int bd_parse(const char *data, size_t len, bd_frame *out) {
     memcpy(b, data, len); b[len] = 0;
     memset(&f, 0, sizeof f);
     if (len<5 || !isspace((unsigned char)b[4])) return 0;
-    if (!memcmp(b,"NBGA",4)) fields=BD_COUNT;
+    int upstream_ic = 0;
+    if (!memcmp(b,"NBGB",4)) fields=BD_COUNT;
+    else if (!memcmp(b,"NBGA",4)) fields=41;
     else if (!memcmp(b,"NBG9",4)) fields=40;
-    else if (!memcmp(b,"NBG8",4)) fields=39;
+    else if (!memcmp(b,"NBG8",4)) {
+        unsigned tokens=0;
+        const char *p=b+4;
+        while (*p) {
+            while (isspace((unsigned char)*p)) ++p;
+            if (!*p) break;
+            ++tokens;
+            while (*p && !isspace((unsigned char)*p)) ++p;
+        }
+        /* Upstream appended intercooler coolant at slot 31; the N57 branch
+         * had already used that version for its original 39-channel layout. */
+        upstream_ic=tokens==4+2*32;
+        fields=upstream_ic ? 32 : 39;
+    }
     else if (!memcmp(b,"NBG7",4)) fields=31;
     else if (!memcmp(b,"NBG6",4)) fields=22;
     else if (!memcmp(b,"NBG5",4)) fields=11;
@@ -215,13 +246,15 @@ int bd_parse(const char *data, size_t len, bd_frame *out) {
     f.demo=(unsigned)integer;
     if (!unsigned_field(&cursor,BD_BIT(fields)-1,&integer)) return 0;
     f.valid=integer;
+    if (upstream_ic) f.valid=(f.valid & (BD_BIT(31)-1)) | ((f.valid & BD_BIT(31)) ? BD_BIT(BD_IC_COOLANT) : 0);
     if (!unsigned_field(&cursor,UINT64_MAX,&f.sent_ms)) return 0;
     for (i = 0; i < fields; ++i) {
+        const unsigned channel=upstream_ic && i==31 ? BD_IC_COOLANT : i;
         double limit=20000;
-        if (i==BD_ABS_LOAD) limit=25700;
-        if (i==BD_DPF_REGEN_DIST) limit=2000000;
-        if (!double_field(&cursor,&f.value[i],limit,radix) || !unsigned_field(&cursor,999999,&integer)) return 0;
-        f.age_ms[i]=(unsigned)integer;
+        if (channel==BD_ABS_LOAD) limit=25700;
+        if (channel==BD_DPF_REGEN_DIST) limit=2000000;
+        if (!double_field(&cursor,&f.value[channel],limit,radix) || !unsigned_field(&cursor,999999,&integer)) return 0;
+        f.age_ms[channel]=(unsigned)integer;
     }
     while (isspace((unsigned char)*cursor)) ++cursor;
     if (*cursor) return 0;

@@ -170,7 +170,7 @@ int main(int argc, char **argv) {
             if (diag_running) poll(0,0,elapsed<100 ? (int)(100-elapsed) : 5);
             continue;
         }
-        if (diag_running) poll(0,0,!up ? 25 : elapsed<20 ? (int)(20-elapsed) : 2);
+        if (diag_running) poll(0,0,!up ? 25 : elapsed<20 ? (int)(20-elapsed) : 10);
     }
     lost=diag_running && diag_link_lost(&link);
     diag_link_close(&link);

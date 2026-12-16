@@ -8,7 +8,7 @@
 
 static void port_isolation(void) {
     const unsigned data[]={42860,42863,42871,42872,42873};
-    const char *names[]={"boostdeck","shiftdeck","launchdeck","powerdeck","basediagnostik","warmdeck"};
+    const char *names[]={"boostdeck","shiftdeck","launchdeck","sportdeck","basediagnostik","warmdeck"};
     const unsigned active[]={42971,42972,42973,42980,42982,42978};
     const unsigned most[]={42975,42976,42977,42981,42983,42979};
     int fds[19],n=0;
@@ -52,17 +52,17 @@ static void killed_owner_releases_markers(void) {
     int ready[2],hold[2],status;char byte=0;pid_t child;
     assert(!pipe(ready) && !pipe(hold));fflush(NULL);child=fork();assert(child>=0);
     if(!child) {
-        int a=gauge_bind(POWER_ACTIVE_PORT),m=gauge_bind(POWER_MOST_PORT);
+        int a=gauge_bind(SPORT_ACTIVE_PORT),m=gauge_bind(SPORT_MOST_PORT);
         close(ready[0]);close(hold[1]);byte=a>=0 && m>=0 ? 'y':'n';
         assert(write(ready[1],&byte,1)==1);
         while(read(hold[0],&byte,1)>0) {}
         _exit(0);
     }
     close(ready[1]);close(hold[0]);assert(read(ready[0],&byte,1)==1 && byte=='y');
-    assert(gauge_active(POWER_ACTIVE_PORT) && gauge_active(POWER_MOST_PORT));
+    assert(gauge_active(SPORT_ACTIVE_PORT) && gauge_active(SPORT_MOST_PORT));
     assert(!kill(child,SIGKILL) && waitpid(child,&status,0)==child && WIFSIGNALED(status));
     close(ready[0]);close(hold[1]);
-    assert(!gauge_active(POWER_ACTIVE_PORT) && !gauge_active(POWER_MOST_PORT));
+    assert(!gauge_active(SPORT_ACTIVE_PORT) && !gauge_active(SPORT_MOST_PORT));
     puts("SIGKILL releases active/MOST ownership without deleting stale files");
 }
 

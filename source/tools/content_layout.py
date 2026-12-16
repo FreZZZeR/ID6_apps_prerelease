@@ -1,4 +1,4 @@
-"""Wide-screen RHMI content geometry for the N57 PowerDeck page."""
+"""Wide-screen RHMI content geometry for the saved SportDeck RPM curves."""
 import xml.etree.ElementTree as ET
 
 WIDTH, HEIGHT = 1236, 420

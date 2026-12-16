@@ -17,7 +17,7 @@ PLUGINS = {
     "launch_deck": (0, 0, 0),
     "mg_flasher": (20, 0, 0),
     "mhd_maps": (21, 0, 0),
-    "power_deck": (0, 0, 0),
+    "sport_deck": (0, 0, 0),
     "road_jet": (0, 0, 0),
     "shift_deck": (0, 0, 0),
     "warm_deck": (0, 0, 0),

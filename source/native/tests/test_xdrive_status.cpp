@@ -9,6 +9,9 @@
 #include <unistd.h>
 #include <string>
 #include <vector>
+#include "gauge_core.h"
+
+static uint64_t fixture_clock() { return 100000; }
 
 static unsigned launches, signals;
 static pid_t fixture_child;
@@ -56,12 +59,14 @@ static ssize_t fixture_read(int descriptor,void* bytes,size_t size) {
 #define waitpid fixture_waitpid
 #define kill fixture_kill
 #define read fixture_read
+#define bd_mono_ms fixture_clock
 #include "../src/plugins/xdrive_control.cpp"
 #undef pipe
 #undef launch
 #undef waitpid
 #undef kill
 #undef read
+#undef bd_mono_ms
 
 static const std::string& text(const XDriveControlApp& app) {
     assert(app.tables.count(50u)==1);
@@ -70,7 +75,7 @@ static const std::string& text(const XDriveControlApp& app) {
     assert(app.texts.find(50u)->second==table.begin()->second);
     return table.begin()->second;
 }
-static void tick(XDriveControlApp& app) { app.testDeliver(app.testLastMessage(kMapPoll)); }
+static void tick(XDriveControlApp& app) { app.testDeliver(app.testLastMessage(0x58445250u)); }
 static void pump(XDriveControlApp& app,unsigned count=24) { for(unsigned i=0;i<count;++i)tick(app); }
 static void send(const std::string& bytes) {
     assert(output>=0);
@@ -82,9 +87,20 @@ static void finish() {
 }
 static void checkArguments(const char* option,const char* value) {
     const std::vector<std::string>& args=arguments.back();
-    assert(args.size()==5);
+    assert(args.size()==6 && args[5]=="--rhmi");
     assert(args[0]=="/var/opt/hmi/data/ID5/Plugins/XDriveControl/xdrive-control-qnx");
     assert(args[1]=="--host" && !args[2].empty() && args[3]==option && args[4]==value);
+}
+
+static std::string reportBytes(const std::string& message,unsigned mode=XDRIVE_AWD) {
+    xdrive_report report;
+    memset(&report,0,sizeof report);
+    assert(message.size()<sizeof report.message);
+    report.magic=XDRIVE_REPORT_MAGIC;
+    report.mode=mode;
+    strcpy(report.controller,"DSC_25 0F1860 / LMV 0F1480");
+    memcpy(report.message,message.data(),message.size());
+    return std::string(reinterpret_cast<const char*>(&report),sizeof report);
 }
 
 int main() {
@@ -94,75 +110,87 @@ int main() {
 
     app.testAction(21u);checkArguments("--status","0");
     assert(launches==1);
+    app.testAction(22u);app.testAction(23u);assert(launches==1);
     const std::string waiting=text(app);
-    app.testAction(22u);app.testAction(23u);assert(launches==1 && text(app)==waiting);
-    /* A result larger than the former 128-byte buffer must survive chunk boundaries,
-     * internal CRLFs, blank lines and an unbroken word. It remains one native cell. */
-    const std::string report="Transfer case reports AWD.\r\n\r\n"+
+    /* Real pipes exercise arbitrary binary-record boundaries and the original
+     * long native Richtext cell, including CRLFs and an unbroken word. */
+    const std::string message="Transfer case reports AWD.\r\n\r\n"+
         std::string(230,'W')+"\r\nSafety checks retained.\n"+
         std::string(1050,'x')+"\nFinal diagnostic line.\r\n";
+    const std::string report=reportBytes(message);
     send(report.substr(0,173));tick(app);
     send(report.substr(173,417));tick(app);
-    send(report.substr(590));finish();
-    /* EOF is separate from a child exit: pending output must drain before a new request. */
-    app.testAction(22u);assert(launches==1);tick(app);
+    send(report.substr(590));
     pump(app);
-    std::string expected=report;
-    while(!expected.empty() && (expected[expected.size()-1]=='\r' || expected[expected.size()-1]=='\n'))expected.erase(expected.size()-1);
-    assert(text(app)==expected && text(app).size()>128);
+    assert(text(app)==waiting); // A complete record is provisional until EOF.
+    finish();
+    app.testAction(22u);assert(launches==1);
+    pump(app);
+    assert(text(app)==message && text(app).size()>128);
+    assert(app.texts[51u]=="All-wheel drive");
+    assert(app.texts[52u]=="DSC_25 0F1860 / LMV 0F1480");
     assert(fcntl(input,F_GETFD)<0 && errno==EBADF && child_reaped);
 
-    /* An already queued dismissal/poll cannot clear or consume a later request. */
+    const unsigned old_poll=app.testLastMessage(0x58445250u);
     app.testAction(22u);checkArguments("--drive-mode","0");
-    send("Confirmed: RWD\n");finish();pump(app);
-    assert(text(app)=="Confirmed: RWD");
-    const unsigned old_clear=app.testLastMessage(kMapClear);
-    const unsigned old_poll=app.testLastMessage(kMapPoll);
-    assert(old_clear<app.messages.size());
-    app.testAction(23u);checkArguments("--drive-mode","1");
     const std::string next_waiting=text(app);
-    app.testDeliver(old_clear);app.testDeliver(old_poll);assert(text(app)==next_waiting);
-    send("Confirmed: AWD\r\n");finish();pump(app);
-    assert(text(app)=="Confirmed: AWD");
-    app.testDeliver(app.testLastMessage(kMapClear));assert(text(app).empty());
+    app.testDeliver(old_poll);assert(text(app)==next_waiting);
+    send(reportBytes("Transfer case confirms RWD.",XDRIVE_RWD));finish();pump(app);
+    assert(text(app)=="Transfer case confirms RWD." && app.texts[51u]=="Rear-wheel drive");
+    app.testAction(23u);checkArguments("--drive-mode","1");
+    send(reportBytes("Transfer case confirms AWD."));finish();pump(app);
+    assert(text(app)=="Transfer case confirms AWD.");
 
     fail_pipe=true;const unsigned attempts=arguments.size();app.testAction(21u);
-    assert(arguments.size()==attempts && text(app)=="Could not start xDrive request");
+    assert(arguments.size()==attempts && text(app)=="Could not open the diagnostic channel.");
     fail_launch=true;app.testAction(22u);checkArguments("--drive-mode","0");
-    assert(text(app)=="Could not start xDrive request");
+    assert(text(app)=="Could not start xDrive diagnostics.");
     assert(fcntl(input,F_GETFD)<0 && errno==EBADF);
 
     app.testAction(21u);finish();pump(app);
-    assert(text(app)=="No result received from the diagnostic worker.");
+    assert(text(app)=="The xDrive worker ended before reporting a result. Mode unconfirmed.");
 
-    app.testAction(21u);send("Confirmed: partial response");tick(app);
+    app.testAction(21u);send(report.substr(0,200));tick(app);
     fail_read=true;tick(app);
     assert(text(app)=="Could not read the diagnostic response. Mode unconfirmed; read transfer case mode again.");
     const unsigned busy=launches;
-    app.testAction(23u);assert(launches==busy); // A read error does not release a live child PID.
+    app.testAction(23u);assert(launches==busy); // Read errors do not release a live PID.
     finish();pump(app);app.testAction(21u);assert(launches==busy+1);
 
     const std::string exact_capacity(4095,'B');
-    send(exact_capacity);finish();pump(app);
+    send(reportBytes(exact_capacity));finish();pump(app);
     assert(text(app)==exact_capacity);
     assert(fcntl(input,F_GETFD)<0 && errno==EBADF && child_reaped);
 
-    /* Overflow must be reported, and the pipe must still drain through the real EOF. */
-    app.testAction(21u);
-    const std::string oversized="Large diagnostic result\n"+std::string(6000,'Z');
-    send(oversized);finish();pump(app);
+    /* A structurally valid record followed by extra data is not a confirmed result. */
+    app.testAction(21u);send(reportBytes("Transfer case confirms RWD.")+std::string(1200,'Z'));
+    finish();pump(app);
     assert(text(app)=="Diagnostic response exceeded the display limit. Mode unconfirmed; read transfer case mode again.");
     assert(fcntl(input,F_GETFD)<0 && errno==EBADF && child_reaped);
 
-    app.testAction(21u);const unsigned finalized_poll=app.testLastMessage(kMapPoll);
-    const unsigned before_finalize=launches;
-    assert(app.onFinalize() && signals==1);
+    for(unsigned bad=0;bad<4;++bad) {
+        std::string malformed=reportBytes("Must not be displayed");
+        xdrive_report record;memcpy(&record,malformed.data(),sizeof record);
+        if(bad==0)record.magic=0;
+        if(bad==1)record.mode=XDRIVE_AWD+1;
+        if(bad==2)memset(record.message,'M',sizeof record.message);
+        if(bad==3)memset(record.controller,'C',sizeof record.controller);
+        malformed.assign(reinterpret_cast<const char*>(&record),sizeof record);
+        app.testAction(21u);send(malformed);finish();pump(app);
+        assert(text(app)=="The xDrive worker returned an unsupported response. Mode unconfirmed.");
+    }
+    app.testAction(21u);send(report.substr(0,report.size()-1));finish();pump(app);
+    assert(text(app)=="The xDrive worker ended before reporting a result. Mode unconfirmed.");
+
+    app.testAction(21u);const unsigned finalized_poll=app.testLastMessage(0x58445250u);
+    const unsigned before_finalize=launches, before_signals=signals;
+    assert(app.onFinalize() && signals==before_signals+1);
     app.testDeliver(finalized_poll);assert(launches==before_finalize);
     assert(fcntl(input,F_GETFD)<0 && errno==EBADF);
     assert(app.onInit());app.testAction(21u);assert(launches==before_finalize);
     finish();tick(app);app.testAction(21u);assert(launches==before_finalize+1);
-    send("Transfer case reports AWD.\n");finish();pump(app);
+    send(reportBytes("Transfer case reports AWD."));finish();pump(app);
     assert(text(app)=="Transfer case reports AWD.");
     app.onFinalize();
-    puts("xDrive actual class: native text table, chunked/long/CRLF status, EOF drain, failures, overflow, stale callbacks, PID lifecycle and command arguments OK");
+    puts("xDrive actual class: multiline binary reports, chunking, EOF drain, read errors, overflow, malformed/partial records, stale callbacks and PID lifecycle OK");
 }

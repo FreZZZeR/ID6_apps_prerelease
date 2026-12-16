@@ -15,6 +15,10 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from PIL import Image
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from menu_preview import SIZE as PREVIEW_SIZE, preview_directory
+from paint_app_accents import accent_colors, add_appearance_swatches
+
 GROUPS = {
     "dashboard": ("BoostDeck", "ShiftDeck", "EngineCodes", "MhdMaps"),
     "bootmod3": ("Bootmod3Suite",),
@@ -25,10 +29,11 @@ GROUPS = {
     "road-jet": ("RoadJet",),
     "launchdeck": ("LaunchDeck",),
     "warmdeck": ("WarmDeck",),
-    "powerdeck": ("PowerDeck",),
+    "appearance": ("DeckAppearance",),
+    "sportdeck": ("SportDeck",),
+    "dpfdeck": ("DPFDeck",),
+    "wired-carplay": ("WiredCarPlay",),
 }
-COMPACT = {"BoostDeck", "ShiftDeck", "EngineCodes", "MhdMaps", "Bootmod3Suite", "MgFlasher",
-           "LaunchDeck", "WarmDeck", "HybridDeck", "XDriveControl"}
 GEOMETRY = re.compile(rb'(<property id=")(9|10|20|21)(" value=")(-?\d+)(")')
 COMPACT_PANELS = ((800, 480), (960, 480))
 
@@ -38,16 +43,50 @@ def content_width(width, height):
     return 540 * width // height - 180
 
 
-def compact_xml(data, factor, *, horizontal_only=False):
-    def scale(match):
-        if horizontal_only and match[2] in {b"10", b"21"}:
-            return match[0]
-        value = round(int(match[4]) * factor)
-        if match[2] in {b"9", b"10"}:
-            value = max(1, value)
-        return match[1] + match[2] + match[3] + str(value).encode() + match[5]
+def compact_xml(data, factor, *, horizontal_only=False, preview_only=False):
+    if b'text="SportDeck"' in data:
+        root = ET.fromstring(data)
+        for options in root.findall(".//hmiState[@id='100']/optionComponents"):
+            for button in list(options):
+                if button.get("action") in {"160", "161"}:
+                    options.remove(button)
+        # The runtime positions the saved curves in wide RHMI coordinates.
+        for components in root.findall(".//hmiState[@id='100']/components"):
+            for button in list(components):
+                if button.tag == "button" and button.get("action") in {"160", "161"}:
+                    components.remove(button)
+        saved = root.find(".//hmiState[@id='111']")
+        if saved is not None:
+            for node in list(saved):
+                saved.remove(node)
+            label = ET.SubElement(ET.SubElement(saved, "components"), "label", id="4182",
+                                  text="Recording and saved RPM curves require a wide display.")
+            properties = ET.SubElement(label, "properties")
+            for key, value in ((20, 20), (21, 100), (9, 1200), (10, 80)):
+                ET.SubElement(properties, "property", id=str(key), value=str(value))
+        data = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+    parts = re.split(rb'(<hmiState\b[^>]*\bid="64800"[^>]*>.*?</hmiState>)', data, flags=re.S)
+    output = []
+    for index, part in enumerate(parts):
+        preview = index % 2 != 0
+        if preview_only and not preview:
+            output.append(part)
+            continue
 
-    return GEOMETRY.sub(scale, data)
+        def scale(match):
+            coordinate = match[2]
+            original = int(match[4])
+            if horizontal_only and not preview and coordinate in {b"10", b"21"}:
+                return match[0]
+            value = round(original * factor)
+            if coordinate in {b"9", b"10"}:
+                value = max(1, value)
+            elif preview and coordinate == b"21":
+                value = original + (PREVIEW_SIZE[1] - round(PREVIEW_SIZE[1] * factor)) // 2
+            return match[1] + coordinate + match[3] + str(value).encode() + match[5]
+
+        output.append(GEOMETRY.sub(scale, part))
+    return b"".join(output)
 
 
 def check_bounds(data, right, app):
@@ -62,11 +101,14 @@ def check_bounds(data, right, app):
             raise ValueError(f"{app}: component {component.get('id')} exceeds 477 units")
 
 
-def compact_images(data, factor):
+def compact_images(data, factor, *, preview_only=False):
     output = BytesIO()
     with ZipFile(BytesIO(data)) as source, ZipFile(output, "w", ZIP_DEFLATED) as target:
         for name in source.namelist():
             raw = source.read(name)
+            if preview_only and name != "64802.png":
+                target.writestr(ZipInfo(name), raw, compress_type=ZIP_DEFLATED)
+                continue
             with Image.open(BytesIO(raw)) as image:
                 size = tuple(max(1, round(length * factor)) for length in image.size)
                 if size != image.size:
@@ -129,6 +171,10 @@ def stage(repo, qnx_fileops, installer, candidate=None, fullscreen=None, entryna
     overrides = candidate_apps(candidate, repo) if candidate else {}
     payload = installer / "payload"
     layouts = payload / "layouts"
+    # Retire the old build-only payload; saved measurements live outside Plugins.
+    stale = payload / "PowerDeck"
+    if stale.exists():
+        shutil.rmtree(stale)
     if layouts.exists():
         shutil.rmtree(layouts)
     for group, apps in GROUPS.items():
@@ -150,20 +196,18 @@ def stage(repo, qnx_fileops, installer, candidate=None, fullscreen=None, entryna
                         if sha256(data).hexdigest() != sums[app + "/" + name]:
                             raise ValueError(f"Checksum mismatch for {app}/{name}")
                 else:
-                    if app == "PowerDeck" and candidate is None:
-                        stale = payload / app
-                        if stale.exists():
-                            shutil.rmtree(stale)
-                        continue
                     raise ValueError(f"Build {group}.zip or provide an N57 candidate before staging {app}")
+                if app == "SportDeck" and "boostdeck-collector-qnx" not in files:
+                    files["boostdeck-collector-qnx"] = (payload / "BoostDeck/boostdeck-collector-qnx").read_bytes()
                 directory = payload / app
                 if directory.exists():
                     shutil.rmtree(directory)
                 directory.mkdir(parents=True)
                 for name, data in files.items():
                     (directory / name).write_bytes(data)
-                if app not in COMPACT:
+                if app == "WiredCarPlay":
                     continue
+                preview_directory(directory)
                 xml = directory / f"{app}.xml"
                 image = directory / f"{app}_ALL_Images.zip"
                 source = xml.read_bytes()
@@ -173,11 +217,13 @@ def stage(repo, qnx_fileops, installer, candidate=None, fullscreen=None, entryna
                     factor = Fraction(width, content_width(1440, 540))
                     target = layouts / f"{panel[0]}x{panel[1]}"
                     target.mkdir(parents=True, exist_ok=True)
-                    scaled = compact_xml(source, factor)
+                    fixed_controls = app == 'DeckAppearance'
+                    scaled = compact_xml(source, factor, preview_only=fixed_controls)
                     check_bounds(scaled, width, app)
                     (target / xml.name).write_bytes(scaled)
                     if image.is_file():
-                        (target / image.name).write_bytes(compact_images(image.read_bytes(), factor))
+                        resized = compact_images(image.read_bytes(), factor, preview_only=fixed_controls)
+                        (target / image.name).write_bytes(resized)
         finally:
             if archive:
                 archive.close()
@@ -187,6 +233,21 @@ def stage(repo, qnx_fileops, installer, candidate=None, fullscreen=None, entryna
                 raise ValueError(f"Invalid full-screen plugin folder: {directory}")
             app = directory.name
             shutil.copytree(directory, payload / app, dirs_exist_ok=True)
+            directory = payload / app
+            if app == "ID6FullSportDeck":
+                shutil.copyfile(payload / "SportDeck/boostdeck-collector-qnx",
+                                directory / "boostdeck-collector-qnx")
+            if app == "ID6FullDeckAppearance":
+                for worker in ("deck-snow-qnx", "deck-accent-qnx"):
+                    shutil.copyfile(payload / "DeckAppearance" / worker, directory / worker)
+                # Preserve visible swatches if the native layout is used as a fallback.
+                header = (repo / "source/native/src/common/deck_accent.h").read_text()
+                xml = directory / f"{app}.xml"
+                layout, _ = add_appearance_swatches(xml.read_bytes(), accent_colors(header))
+                xml.write_bytes(layout)
+                shutil.copyfile(payload / "DeckAppearance" / "DeckAppearance_ALL_Images.zip",
+                                directory / f"{app}_ALL_Images.zip")
+            preview_directory(directory)
             xml = directory / f"{app}.xml"
             source = xml.read_bytes()
             base_width = content_width(1280, 480)
@@ -195,9 +256,14 @@ def stage(repo, qnx_fileops, installer, candidate=None, fullscreen=None, entryna
                 compact_width = content_width(width, height)
                 target = layouts / f"{width}x{height}"
                 target.mkdir(parents=True, exist_ok=True)
-                scaled = compact_xml(source, Fraction(compact_width, base_width), horizontal_only=True)
+                factor = Fraction(compact_width, base_width)
+                scaled = compact_xml(source, factor, horizontal_only=True)
                 check_bounds(scaled, compact_width, app)
                 (target / xml.name).write_bytes(scaled)
+                image = directory / f"{app}_ALL_Images.zip"
+                if image.is_file():
+                    resized = compact_images(image.read_bytes(), factor, preview_only=True)
+                    (target / image.name).write_bytes(resized)
     if entrynav:
         digests = json.loads((entrynav / "SHA256.json").read_text())
         out = payload / "entrynav"

@@ -21,18 +21,9 @@ import (
 //go:embed index.html
 var page embed.FS
 
-func powerDeckAvailable() bool {
-	_, err := bundled.ReadFile("payload/PowerDeck/PowerDeck.manifest")
-	return err == nil
-}
-
 func installerHTML() []byte {
 	html, _ := page.ReadFile("index.html")
-	power := ""
-	if powerDeckAvailable() {
-		power = `<label><input type="checkbox" name="apps" value="PowerDeck">PowerDeck (N57)</label>`
-	}
-	return []byte(strings.ReplaceAll(string(html), "<!-- PowerDeck install -->", power))
+	return html
 }
 
 func main() {

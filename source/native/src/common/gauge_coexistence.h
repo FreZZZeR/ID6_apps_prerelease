@@ -14,14 +14,15 @@
 /* Keep the existing app IPC separate from upstream-derived coordination. */
 enum {
     GAUGE_BOOST_DATA_PORT=42860, GAUGE_SHIFT_DATA_PORT=42863,
-    GAUGE_LAUNCH_DATA_PORT=42871, GAUGE_POWER_DATA_PORT=42872, GAUGE_BASE_DATA_PORT=42873,
+    GAUGE_LAUNCH_DATA_PORT=42871, SPORT_N57_PORT=42872, GAUGE_BASE_DATA_PORT=42873,
     HUD_TELEMETRY_PORT=42970,
     BOOST_ACTIVE_PORT=42971, SHIFT_ACTIVE_PORT=42972, LAUNCH_ACTIVE_PORT=42973,
     GAUGE_MOST_PORT=42974,
     BOOST_MOST_PORT=42975, SHIFT_MOST_PORT=42976, LAUNCH_MOST_PORT=42977,
     WARM_ACTIVE_PORT=42978, WARM_MOST_PORT=42979,
-    POWER_ACTIVE_PORT=42980, POWER_MOST_PORT=42981,
-    BASE_ACTIVE_PORT=42982, BASE_MOST_PORT=42983
+    SPORT_ACTIVE_PORT=42980, SPORT_MOST_PORT=42981,
+    BASE_ACTIVE_PORT=42982, BASE_MOST_PORT=42983,
+    DPF_ACTIVE_PORT=42984, DPF_MOST_PORT=42985
 };
 enum { HUD_SAMPLE_RPM=1, HUD_SAMPLE_BOOST=2, HUD_SAMPLE_N57=4 };
 #define HUD_TELEMETRY_MAGIC UINT64_C(0x31504d534455484e)
@@ -38,7 +39,8 @@ static inline unsigned gauge_source_port(const char *name) {
     if (!strcmp(name,"boostdeck")) return BOOST_ACTIVE_PORT;
     if (!strcmp(name,"shiftdeck")) return SHIFT_ACTIVE_PORT;
     if (!strcmp(name,"launchdeck")) return LAUNCH_ACTIVE_PORT;
-    if (!strcmp(name,"powerdeck")) return POWER_ACTIVE_PORT;
+    if (!strcmp(name,"sportdeck")) return SPORT_ACTIVE_PORT;
+    if (!strcmp(name,"dpfdeck")) return DPF_ACTIVE_PORT;
     if (!strcmp(name,"basediagnostik")) return BASE_ACTIVE_PORT;
     if (!strcmp(name,"warmdeck")) return WARM_ACTIVE_PORT;
     return 0;
@@ -49,7 +51,8 @@ static inline unsigned gauge_most_port(const char *name) {
     case BOOST_ACTIVE_PORT: return BOOST_MOST_PORT;
     case SHIFT_ACTIVE_PORT: return SHIFT_MOST_PORT;
     case LAUNCH_ACTIVE_PORT: return LAUNCH_MOST_PORT;
-    case POWER_ACTIVE_PORT: return POWER_MOST_PORT;
+    case SPORT_ACTIVE_PORT: return SPORT_MOST_PORT;
+    case DPF_ACTIVE_PORT: return DPF_MOST_PORT;
     case BASE_ACTIVE_PORT: return BASE_MOST_PORT;
     case WARM_ACTIVE_PORT: return WARM_MOST_PORT;
     default: return 0;

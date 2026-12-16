@@ -1,5 +1,6 @@
 """Keep the upstream dashboards intact while adding N57 controls and assets."""
 from pathlib import Path
+import json
 import re
 import sys
 import tempfile
@@ -39,12 +40,15 @@ class UpstreamN57UI(unittest.TestCase):
                         launch_art.description()
                         expected = geometry(ET.parse(Path(directory) / "LaunchDeck.xml"))
                 else:
-                    with ZipFile(PACKAGES / package) as archive:
-                        expected = geometry(ET.fromstring(archive.read(f"{app}/{app}.xml")))
+                    # Compare source to pinned upstream source, before packaging's
+                    # accent/preview overlays add components such as 65301.
+                    fixture=Path(__file__).with_name("upstream_ui") / "boost-main-9c947a5.json"
+                    expected=json.loads(fixture.read_text())["components"]
                 actual = geometry(ET.parse(NATIVE / "manifests" / f"{app}.xml"))
                 if app == "BoostDeck":
                     expected["318"]["10"] = "36"  # The former combined value gives room to its unit below.
                     self.assertEqual(actual["319"], {"20": "1080", "21": "373", "9": "112", "10": "40"})
+                    self.assertEqual(set(actual),set(expected)|{"319"})
                 self.assertEqual({key: actual[key] for key in expected}, expected)
 
     def test_boost_remains_one_panel_with_upstream_dials_radios_and_alerts(self):

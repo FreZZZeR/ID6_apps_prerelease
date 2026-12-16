@@ -24,13 +24,13 @@ int main(void) {
     unsigned i;
     int n;
     /* IDs are persisted as bytes; new selectors must be appended. */
-    assert(BD_BOOST==0 && BD_THROTTLE_TARGET==30 && BD_DPF_SOOT==31 && BD_POWER==38 && BD_FUEL_VOLUME==39 && BD_REL_TORQUE_DDE==40 && BD_COUNT==41);
+    assert(BD_BOOST==0 && BD_THROTTLE_TARGET==30 && BD_DPF_SOOT==31 && BD_POWER==38 && BD_FUEL_VOLUME==39 && BD_REL_TORQUE_DDE==40 && BD_IC_COOLANT==41 && BD_COUNT==42);
     memset(&f,0,sizeof f);
     f.valid=BD_ALL_SIGNALS; f.seq=42; f.sent_ms=123456789;
     for (i=0;i<BD_COUNT;i++) { f.value[i]=19999.999999; f.age_ms[i]=999999; }
     f.value[BD_DPF_REGEN_DIST]=2000000;
     n=bd_encode(&f,packet,sizeof packet);
-    assert(n>768 && n<BD_MAX_PACKET && !memcmp(packet,"NBGA",4));
+    assert(n>768 && n<BD_MAX_PACKET && !memcmp(packet,"NBGB",4));
     assert(bd_parse(packet,(size_t)n,&decoded) && decoded.valid==BD_ALL_SIGNALS);
     assert(decoded.value[BD_DPF_REGEN_DIST]==2000000 && decoded.age_ms[BD_POWER]==999999);
     assert(!bd_parse(packet,(size_t)(strrchr(packet,' ')-packet),&decoded));
@@ -43,6 +43,21 @@ int main(void) {
     assert(legacy("NBG9",40,BD_BIT(39),&decoded) && !(decoded.valid & BD_BIT(BD_REL_TORQUE_DDE)));
     assert(!legacy("NBGA",40,BD_BIT(39),&decoded));
     assert(!legacy("NBGA",41,BD_BIT(41),&decoded));
+    assert(legacy("NBGA",41,BD_BIT(40),&decoded) && decoded.valid==BD_BIT(40));
+    assert(!(decoded.valid & BD_BIT(BD_IC_COOLANT)));
+    /* Upstream reused NBG8 for 32 channels; its slot 31 is charge-air coolant,
+     * while the older 39-channel N57 NBG8 keeps DPF soot at slot 31. */
+    assert(legacy("NBG8",32,BD_BIT(31),&decoded) && decoded.valid==BD_BIT(BD_IC_COOLANT));
+    assert(!(decoded.valid & BD_BIT(BD_DPF_SOOT)));
+    assert(!legacy("NBG8",33,BD_BIT(31),&decoded));
+    {
+        int used=snprintf(packet,sizeof packet,"NBG8 7 0 2147483648 1000");
+        for (i=0;i<32;++i)
+            used+=snprintf(packet+used,sizeof packet-(size_t)used," %.6f %u",i==31 ? 83.25 : 0.,i==31 ? 77u : 0u);
+        assert(bd_parse(packet,(size_t)used,&decoded));
+        assert(decoded.value[BD_IC_COOLANT]==83.25 && decoded.age_ms[BD_IC_COOLANT]==77);
+        assert(decoded.value[BD_DPF_SOOT]==0 && decoded.age_ms[BD_DPF_SOOT]==0);
+    }
     assert(!legacy("NBG8",39,UINT64_MAX,&decoded));
     assert(legacy("NBG6",22,BD_BIT(21),&decoded));
     assert(legacy("NBG5",11,BD_BIT(10),&decoded));
@@ -69,6 +84,6 @@ int main(void) {
     assert(bd_is_fresh(&f,BD_REL_TORQUE_DDE,499) && !bd_is_fresh(&f,BD_REL_TORQUE_DDE,500));
     assert(fabs(bd_display_value(BD_TORQUE,1.3558179483,0)-1)<1e-9);
     assert(bd_bar(BD_ADBLUE,50)==500 && bd_bar(BD_POWER,-10)==0 && bd_bar(BD_POWER,600)==1000);
-    puts("Extended gauges: NBGA masks/length, legacy NBG9, labels/units, stable IDs and freshness OK");
+    puts("Extended gauges: NBGB masks/length, legacy NBGA/NBG9 and both NBG8 layouts, labels/units, stable IDs and freshness OK");
     return 0;
 }

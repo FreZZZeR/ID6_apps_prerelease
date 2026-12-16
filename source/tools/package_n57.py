@@ -3,6 +3,7 @@ import argparse
 from io import BytesIO
 import hashlib
 import json
+import re
 from pathlib import Path
 import stat
 import struct
@@ -19,9 +20,10 @@ APPS = {
     "ShiftDeck": ("core", "dashboard", "shift-deck-qnx", 104),
     "LaunchDeck": ("core", "launchdeck", "shift-deck-qnx", 120),
     "EngineCodes": ("core", "dashboard", "engine-codes-qnx", 102),
-    "PowerDeck": ("core", None, "boostdeck-collector-qnx", 121),
+    "SportDeck": ("core", "sportdeck", "sportdeck-collector-qnx", 244),
     "XDriveControl": ("optional", "xdrive", "xdrive-control-qnx", 112),
 }
+EXTRA_WORKERS = {"SportDeck": ("boostdeck-collector-qnx",)}
 
 
 def app_resources(app):
@@ -40,19 +42,18 @@ def app_resources(app):
     generated = NATIVE / "manifests" / archive
     if generated.is_file():
         files[archive] = generated.read_bytes()
-    elif app == "PowerDeck":
-        import make_n57_dashboards
-        bitmaps = list(make_n57_dashboards.own_bitmaps(app))
-        import power_graph_art
-        bitmaps += list(power_graph_art.bitmaps())
-        output = BytesIO()
-        with ZipFile(output, "w", ZIP_DEFLATED) as images:
-            for identifier, bitmap in sorted(bitmaps):
-                png = BytesIO()
-                bitmap.save(png, format="PNG", optimize=True)
-                image = ZipInfo(str(identifier) + ".png", date_time=(2026, 1, 1, 0, 0, 0))
-                images.writestr(image, png.getvalue(), compress_type=ZIP_DEFLATED)
-        files[archive] = output.getvalue()
+    elif app == "SportDeck":
+        raise ValueError("Generate SportDeck resources before packaging")
+    from paint_app_accents import accent_colors, add_accent_bar, themed_images
+    declaration = (NATIVE / "src/common/deck_accent.h").read_text()
+    model_id = int(re.search(r"id6_accent_model = (\d+)", declaration)[1])
+    image_first = int(re.search(r"id6_accent_image_first = (\d+)", declaration)[1])
+    files[app + ".xml"] = add_accent_bar(files[app + ".xml"], model_id, image_first)
+    files[archive] = themed_images(files.get(archive), accent_colors(declaration), image_first)
+    from menu_preview import add_preview
+    layout, manifest, images = add_preview(files[app + ".xml"], files[app + ".manifest"],
+                                           files.get(archive), app)
+    files.update({app + ".xml": layout, app + ".manifest": manifest, archive: images})
     return files
 
 
@@ -87,6 +88,8 @@ def validate_app(files, app, worker, connector):
                 raise ValueError("Missing image: " + app + "/" + str(image.get("imageId")))
     check_elf(files["lib" + app + ".so"], True)
     check_elf(files[worker], False)
+    for extra in EXTRA_WORKERS.get(app, ()):
+        check_elf(files[extra], False)
 
 
 def checksums(files):
@@ -126,8 +129,9 @@ def verify_zip(path):
             files = {n[len(base):]: z.read(n) for n in names if n.startswith(base)}
             verify_checksums(files)
             validate_app(files, app, worker, connector)
-            if not (z.getinfo(base + worker).external_attr >> 16) & stat.S_IXUSR:
-                raise ValueError("Worker is not executable: " + app)
+            for program in (worker, *EXTRA_WORKERS.get(app, ())):
+                if not (z.getinfo(base + program).external_attr >> 16) & stat.S_IXUSR:
+                    raise ValueError("Worker is not executable: " + app + "/" + program)
         forbidden = {"xdrive-owner-vin.txt", "gateway-ip.txt", "n57-sgbd.txt",
                      "libAppFramework.A.so", "libCoreFramework.A.so"}
         if any(Path(n).name in forbidden for n in names):
@@ -151,7 +155,7 @@ def assemble(output, binaries, build_info):
     executable = set()
     for app, (group, _, worker, connector) in APPS.items():
         files = app_resources(app)
-        for name in ("lib" + app + ".so", worker):
+        for name in ("lib" + app + ".so", worker, *EXTRA_WORKERS.get(app, ())):
             files[name] = (binaries / name).read_bytes()
             if hashlib.sha256(files[name]).hexdigest() != info["binaries"][name]:
                 raise ValueError("Binary differs from build report: " + name)
@@ -161,6 +165,7 @@ def assemble(output, binaries, build_info):
         base = group + "/" + app + "/"
         payload.update({base + n: data for n, data in files.items()})
         executable.add(base + worker)
+        executable.update(base + name for name in EXTRA_WORKERS.get(app, ()))
     payload["INSTALL.md"] = (ROOT / "source/docs/N57.md").read_bytes()
     for doc in ("N57.md", "MOST.md", "BUILD.md", "PORTING.md", "SIGNALS.md"):
         payload["docs/" + doc] = (ROOT / "source/docs" / doc).read_bytes()

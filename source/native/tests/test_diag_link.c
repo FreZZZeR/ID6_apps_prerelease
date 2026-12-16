@@ -352,20 +352,21 @@ static void test_most_closed_is_minus1_lost(void)
     finish(&l);
 }
 
-static void test_egs_on_most_is_minus3(void)
+static void test_egs_on_most_read(void)
 {
     static const unsigned char rq[] = {0x22,0xda,0x12}, prefix[] = {0x62,0xda,0x12};
     struct diag_link l;
     unsigned char reply[64];
     unsigned negative;
-    uint64_t t0;
+    static const unsigned char temperature[] = {0x62,0xda,0x12,0,120};
+    static const unsigned char write_mode[] = {0x2e,0xdb,0xe1,0};
     start(&l, "up", 0, 6801, DIAG_AUTO, DIAG_LOOP, 0);
     CHECK(diag_link_up(&l) == 1);
-    t0 = bd_mono_ms();
-    CHECK(diag_link_request(&l, 0x18, rq, 3, prefix, 3, reply, sizeof reply, 500, &negative) == -3);
-    CHECK(bd_mono_ms() - t0 < 100);
-    CHECK(fake_dme_count("22DA12") == 0);
-    CHECK(!diag_link_lost(&l));
+    fake_dme_raw("22DA12", temperature, sizeof temperature);
+    CHECK(diag_link_request(&l, 0x18, rq, 3, prefix, 3, reply, sizeof reply, 500, &negative) == 5);
+    CHECK(reply[4] == 120 && fake_dme_count("22DA12") == 1);
+    CHECK(diag_link_request(&l, 0x29, write_mode, 4, prefix, 3, reply, sizeof reply, 500, &negative) == -3);
+    CHECK(fake_dme_count("2EDBE1") == 0);
     finish(&l);
 }
 
@@ -940,17 +941,17 @@ static void test_power_engine_most_remains_available_with_aad(void)
     setenv("ID6_FAKE_AAD_INSTALLED","1",1);
     CHECK(native_android_auto_installed());
     start(&l,"n57-up",0,6801,DIAG_AUTO,DIAG_LOOP,0);
-    l.cfg.dsi_name="powerdeck";
+    l.cfg.dsi_name="sportdeck";
     l.cfg.most_after_hsfz=1;
     CHECK(diag_link_up(&l)==1 && diag_link_on_most(&l));
-    CHECK(gauge_active(POWER_MOST_PORT));
+    CHECK(gauge_active(SPORT_MOST_PORT));
     probe=gauge_bind(BOOST_MOST_PORT);CHECK(probe>=0);if (probe>=0) close(probe);
     CHECK(diag_link_begin(&l)==1);
     CHECK(n57_match(atomic_exchange,&l,0x010203)==1);
     CHECK(n57_read(atomic_exchange,&l,0x5955,&rpm)==1 && rpm==800);
     diag_link_end(&l,1);
     finish(&l);
-    probe=gauge_bind(POWER_MOST_PORT);CHECK(probe>=0);if (probe>=0) close(probe);
+    probe=gauge_bind(SPORT_MOST_PORT);CHECK(probe>=0);if (probe>=0) close(probe);
 }
 
 /* A loop worker that saw a waiter during its request lets it take the lease before its next one. */
@@ -1069,6 +1070,7 @@ static void test_xdrive_status_policy_is_read_only_and_opt_in(void) {
     CHECK(diag_link_reserve_oneshot(&l));
     CHECK(diag_link_up(&l));
     CHECK(diag_link_request(&l,0x29,ident,3,ack,3,reply,sizeof reply,100,&negative)==-3);
+    CHECK(diag_link_request(&l,0x19,ident,3,ack,3,reply,sizeof reply,100,&negative)==-3);
     CHECK(fake_dsi_req_count(2)==0);
     l.xdrive_status=1;
     for (i=0;i<sizeof blocked/sizeof blocked[0];++i)
@@ -1080,6 +1082,35 @@ static void test_xdrive_status_policy_is_read_only_and_opt_in(void) {
     CHECK(reply[4]==0x18 && reply[5]==0x60);
     CHECK(diag_link_request(&l,0x19,ident,3,ack,3,reply,sizeof reply,100,&negative)==6);
     CHECK(reply[4]==0x14 && reply[5]==0x80);
+    finish(&l);
+}
+
+static void test_generic_non_xdrive_most_discovery_remains_read_only(void) {
+    struct diag_link l;
+    unsigned negative;
+    unsigned char reply[64];
+    const unsigned char ident[]={0x22,0xf1,0x50}, ack[]={0x62,0xf1,0x50};
+    const unsigned char write_mode[]={0x2e,0xdb,0xe1,0};
+    const unsigned char dynamic[]={0x2c,3,0xf3,3};
+    const unsigned char session[]={0x10,3};
+    const unsigned char io_control[]={0x2f,0xdb,0xe1,0};
+    const unsigned char *blocked[]={write_mode,dynamic,session,io_control};
+    const unsigned sizes[]={4,4,2,4};
+    const unsigned ecus[]={0x18,0x19,0x29,0x39};
+    unsigned i,j;
+    start(&l,"xdrive-awd",0,6801,DIAG_AUTO,DIAG_ONESHOT,0);
+    CHECK(diag_link_reserve_oneshot(&l));
+    CHECK(diag_link_up(&l));
+    /* Current upstream identifies the EGS before selecting its temperature DID.
+     * This generic read is independent of the explicitly scoped xDrive path. */
+    CHECK(diag_link_request(&l,0x18,ident,3,ack,3,reply,sizeof reply,100,&negative)==6);
+    const int sent=fake_dsi_req_count(2);
+    CHECK(sent>0);
+    for (i=0;i<sizeof ecus/sizeof ecus[0];++i)
+        for (j=0;j<sizeof blocked/sizeof blocked[0];++j)
+            CHECK(diag_link_request(&l,ecus[i],blocked[j],sizes[j],ack,3,reply,sizeof reply,100,&negative)==-3);
+    CHECK(diag_link_request(&l,0x129,ident,3,ack,3,reply,sizeof reply,100,&negative)==-3);
+    CHECK(fake_dsi_req_count(2)==sent);
     finish(&l);
 }
 
@@ -1142,7 +1173,7 @@ int main(void)
     RUN(test_most_slot_echo);
     RUN(test_most_timeout_is_minus3_and_kept);
     RUN(test_most_closed_is_minus1_lost);
-    RUN(test_egs_on_most_is_minus3);
+    RUN(test_egs_on_most_read);
     RUN(test_most_wait_floor);
     RUN(test_failed_open_retries_after_30s);
     RUN(test_oneshot_failed_open_is_final);
@@ -1169,6 +1200,7 @@ int main(void)
     RUN(test_loop_yields_to_waiter);
     RUN(test_sigterm_during_open);
     RUN(test_xdrive_status_policy_is_read_only_and_opt_in);
+    RUN(test_generic_non_xdrive_most_discovery_remains_read_only);
     RUN(test_xdrive_status_rejects_writes_on_hsfz_too);
     RUN(test_xdrive_control_write_is_exact_fresh_and_single_use);
     printf("test-diag-link: %d tests, %d failures\n", tests, bad);

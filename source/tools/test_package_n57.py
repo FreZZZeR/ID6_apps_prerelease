@@ -25,23 +25,25 @@ def app_files(app):
     files = package.app_resources(app)
     files["lib" + app + ".so"] = elf(True)
     files[worker] = elf()
+    files.update({name: elf() for name in package.EXTRA_WORKERS.get(app, ())})
     return files
 
 
 class PackageTest(unittest.TestCase):
     def test_six_app_scope_and_binary_inventory(self):
         self.assertEqual(set(package.APPS), {"BoostDeck", "ShiftDeck", "LaunchDeck", "EngineCodes",
-                                             "PowerDeck", "XDriveControl"})
+                                             "SportDeck", "XDriveControl"})
         binaries = {"lib" + app + ".so" for app in package.APPS}
         binaries.update(worker for _, _, worker, _ in package.APPS.values())
-        self.assertEqual(len(binaries), 10)
+        binaries.update(name for workers in package.EXTRA_WORKERS.values() for name in workers)
+        self.assertEqual(len(binaries), 11)
         self.assertEqual(2 * len(package.APPS), 12)
         count = 0
         for app in package.APPS:
             files = app_files(app)
             files.pop("SHA256SUMS", None)
             count += len(files) + 1  # Each app has its own generated SHA256SUMS.
-        self.assertEqual(count, 35)
+        self.assertEqual(count, 37)
 
     def test_rejects_dirty_source_or_mismatched_build_identity(self):
         with tempfile.TemporaryDirectory() as d:
@@ -94,6 +96,7 @@ class PackageTest(unittest.TestCase):
             app_data["SHA256SUMS"] = package.checksums(app_data)
             files.update({base + n: data for n, data in app_data.items()})
             workers.add(base + worker)
+            workers.update(base + name for name in package.EXTRA_WORKERS.get(app, ()))
         if change == "private":
             files["config/xdrive-owner-vin.txt"] = b"private placeholder"
         if change == "retired-app":
@@ -130,37 +133,39 @@ class PackageTest(unittest.TestCase):
             self.bundle(path)
             apps = stage.candidate_apps(path, package.ROOT)
             self.assertEqual(set(apps), set(package.APPS))
-            self.assertIn("libPowerDeck.so", apps["PowerDeck"])
-            self.assertNotIn("SHA256SUMS", apps["PowerDeck"])
-            self.assertNotIn("gateway-ip.txt", apps["PowerDeck"])
+            self.assertIn("libSportDeck.so", apps["SportDeck"])
+            self.assertNotIn("SHA256SUMS", apps["SportDeck"])
+            self.assertNotIn("gateway-ip.txt", apps["SportDeck"])
             self.bundle(path, "tamper")
             with self.assertRaises(ValueError):
                 stage.candidate_apps(path, package.ROOT)
 
-    def test_ordinary_installer_staging_omits_unbundled_powerdeck(self):
+    def test_installer_stages_sportdeck_and_removes_old_build_payload(self):
         module = importlib.util.spec_from_file_location(
             "stage_payload", Path(__file__).parent / "desktop-installer/stage-payload.py")
         stage = importlib.util.module_from_spec(module)
         module.loader.exec_module(stage)
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
             helper = root / "fileops"
             helper.write_bytes(elf())
             installer = root / "installer"
             stale = installer / "payload/PowerDeck"
             stale.mkdir(parents=True)
             (stale / "PowerDeck.manifest").write_bytes(b"old candidate")
-            # Layout scaling is checked here; bitmap resampling has independent coverage.
-            with patch.object(stage, "compact_images", side_effect=lambda data, _: data):
+            # Layout scaling has separate bitmap resampling coverage.
+            with patch.object(stage, "compact_images", side_effect=lambda data, factor, **kw: data):
                 stage.stage(package.ROOT, helper, installer)
             self.assertFalse(stale.exists())
-            self.assertTrue((installer / "payload/BoostDeck/BoostDeck.manifest").is_file())
+            sport = installer / "payload/SportDeck"
+            self.assertTrue((sport / "SportDeck.manifest").is_file())
+            self.assertTrue((sport / "boostdeck-collector-qnx").is_file())
             candidate = root / "candidate.zip"
             self.bundle(candidate)
-            with patch.object(stage, "compact_images", side_effect=lambda data, _: data):
+            with patch.object(stage, "compact_images", side_effect=lambda data, factor, **kw: data):
                 stage.stage(package.ROOT, helper, installer, candidate)
-            self.assertEqual((stale / "PowerDeck.manifest").read_bytes(),
-                             app_files("PowerDeck")["PowerDeck.manifest"])
+            self.assertEqual((sport / "sportdeck-collector-qnx").read_bytes(),
+                             app_files("SportDeck")["sportdeck-collector-qnx"])
 
     def test_rejects_tampering_uncovered_paths_private_settings_and_permissions(self):
         with tempfile.TemporaryDirectory() as d:
