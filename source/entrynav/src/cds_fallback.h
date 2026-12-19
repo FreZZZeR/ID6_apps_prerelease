@@ -12,8 +12,8 @@
 // or the subscription ends. Never invent pressure, boost or gearbox readings.
 class CdsFallback {
 public:
-    enum Signal { RPM, SPEED, COOLANT, OIL, HYBRID_SOC, COUNT };
-    enum Property { ENGINE_RPM, ROAD_SPEED, TEMPERATURE, BATTERY_SOC, PROPERTY_COUNT };
+    enum Signal { RPM, SPEED, COOLANT, OIL, HYBRID_SOC, TORQUE, LAT_ACCEL, LON_ACCEL, COUNT };
+    enum Property { ENGINE_RPM, ROAD_SPEED, TEMPERATURE, BATTERY_SOC, ENGINE_TORQUE, ACCELERATION, PROPERTY_COUNT };
 private:
     bmw::PluginApp* app_;
     unsigned properties_;
@@ -25,7 +25,7 @@ private:
 
     static const char* name(unsigned property) {
         static const char* const names[]={"engine.RPMSpeed", "driving.speedActual",
-            "engine.temperature", "sensors.SOCBatteryHybrid"};
+            "engine.temperature", "sensors.SOCBatteryHybrid", "engine.torque", "driving.acceleration"};
         return names[property];
     }
     static bool number(const char* json, const char* key, double& result) {
@@ -104,7 +104,9 @@ public:
         const Stub callbacks[]={&Handler::execImpl<CdsFallback,&CdsFallback::receive<ENGINE_RPM> >,
             &Handler::execImpl<CdsFallback,&CdsFallback::receive<ROAD_SPEED> >,
             &Handler::execImpl<CdsFallback,&CdsFallback::receive<TEMPERATURE> >,
-            &Handler::execImpl<CdsFallback,&CdsFallback::receive<BATTERY_SOC> >};
+            &Handler::execImpl<CdsFallback,&CdsFallback::receive<BATTERY_SOC> >,
+            &Handler::execImpl<CdsFallback,&CdsFallback::receive<ENGINE_TORQUE> >,
+            &Handler::execImpl<CdsFallback,&CdsFallback::receive<ACCELERATION> >};
         for (unsigned p=0;p<PROPERTY_COUNT;++p) if (properties_&(1u<<p)) {
             bmw::BasicString<char> property(name(p));
             Handler handler; handler.m_obj=this; handler.m_exec=callbacks[p];
@@ -121,6 +123,11 @@ public:
             if (valid_[OIL] && values_[OIL]==0 && valid_[COOLANT] && values_[COOLANT]>30) valid_[OIL]=false;
             break;
         case BATTERY_SOC: set(HYBRID_SOC,json,"\"SOCBatteryHybrid\"",0,100,now); break;
+        case ENGINE_TORQUE: set(TORQUE,json,"\"torque\"",-2000,4000,now); break;
+        case ACCELERATION:
+            set(LAT_ACCEL,json,"\"lateral\"",-50,50,now);
+            set(LON_ACCEL,json,"\"longitudinal\"",-50,50,now);
+            break;
         }
     }
     bool get(Signal signal,double& value) const {

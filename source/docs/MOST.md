@@ -2,6 +2,10 @@
 
 On some cars the head unit has no route to the HSFZ diagnostic gateway. Without it the workers cannot connect, so the gauges stay blank and map or code requests fail. Workers with fallback can then reach the DME through the head unit's own UDS tunnel over MOST.
 
+## Car Data Service
+
+The NBT Evo full-screen gauges also subscribe to BMW Car Data Service. The head unit publishes these vehicle readings independently of the diagnostic transport. Fresh diagnostic readings take precedence, with supported CDS data supplying unavailable RPM, speed, coolant and oil temperatures, engine torque, acceleration and hybrid state of charge. Available values vary by car and app. Boost pressure, oil pressure and fault memory require diagnostic access. EntryNav2 also uses CDS where supported and its diagnostic workers use Ethernet.
+
 ## Workers
 
 | Worker | DSI client name |

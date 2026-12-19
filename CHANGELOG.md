@@ -1,5 +1,11 @@
 # Change notes
 
+## v0.7.22
+
+- Adds BMW Car Data Service as a third telemetry source for the full-screen NBT Evo gauges alongside Ethernet diagnostics and automatic MOST fallback.
+- BoostDeck, WarmDeck, ShiftDeck, LaunchDeck, SportDeck and HybridDeck can show supported iDrive-published readings when diagnostics are unavailable.
+- Adds xDrive status readback for DSC_10 paired with LMV 0F1480.
+
 ## v0.7.21
 
 - NBT Evo installs use the full-screen apps by default.

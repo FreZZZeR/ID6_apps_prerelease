@@ -2,13 +2,15 @@
 
 Vehicle gauges, tuning controls, diagnostics, and more under **My Vehicle** on BMW NBT Evo ID6 and EntryNav2.
 
-[Download v0.7.21 for macOS or Windows](https://github.com/inotbarnacle/iDriveDeck/releases/tag/installer-v0.7.21) · [Installation guide](Installer.md) · [Change notes](CHANGELOG.md)
+[Download v0.7.22 for macOS or Windows](https://github.com/inotbarnacle/iDriveDeck/releases/tag/installer-v0.7.22) · [Installation guide](Installer.md) · [Change notes](CHANGELOG.md)
 
 ## NBT Evo ID6
 
 Choose **NBT Evo** in the desktop installer. **Install full-screen apps** gives each app its own entry under **My Vehicle**. Open an entry to go directly to its full-screen dashboard. Turn the iDrive knob to highlight a control and press it to select.
 
 Full-screen mode detects 800 × 480, 960 × 480, 1280 × 480, 1440 × 540 or 1920 × 720 and uses the matching layout. The bundle includes BoostDeck, ShiftDeck, WarmDeck, LaunchDeck, Engine Fault Codes, Road Jet, BEAMer and your choice of MHD+ Suite, Bootmod3 Suite, or MG Flasher. HybridDeck, xDrive Control, iDrive Appearance, SportDeck, and DPFDeck are optional.
+
+Full-screen NBT Evo gauges use three data sources where available. Automatic diagnostic fallback uses Ethernet (HSFZ) and MOST. BMW Car Data Service supplies available RPM, road speed, oil and coolant temperatures, torque, acceleration and hybrid battery charge when diagnostics do not provide them. Supported readings depend on the app and vehicle.
 
 ### New NBT Evo apps and phone options
 
