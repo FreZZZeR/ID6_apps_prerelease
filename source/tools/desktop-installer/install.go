@@ -267,7 +267,7 @@ func inspect(r remoteRunner, in vehicleInput, gatewayCheck func(string, string) 
 	}
 	result.Result = "Frameworks matched. The selected apps are ready to stage."
 	if !approvedFrameworkPair(actual) {
-		result.Result = "Early beta: this framework pair has no approved runtime profile. Installation is available; menu loading may differ."
+		result.Result = "Unverified firmware: this framework pair has no approved runtime profile. Installation is available; menu loading may differ."
 	}
 	if result.gatewayUnavailable {
 		result.Result += " The gateway did not answer. Apps that use ENET diagnostics need a reachable gateway."
@@ -318,6 +318,26 @@ var fullscreenCompanions = []plugin{
 	{"ID6FullSportDeck", "sportdeck-collector-qnx", "246"},
 	{"ID6FullDPFDeck", "dpfdeck-collector-qnx", "247"},
 	{"ID6FullDeckAppearance", "deck-snow-qnx", "248"},
+}
+
+// fullScreenSelection maps named legacy requests to the matching full-screen apps.
+func fullScreenSelection(requested []plugin) ([]plugin, error) {
+	selection := []plugin{fullscreenApps[0]}
+	available := append(append([]plugin(nil), fullscreenApps...), fullscreenCompanions...)
+	for _, app := range requested {
+		found := false
+		for _, candidate := range available {
+			if candidate.name == "ID6Full"+app.name {
+				selection = append(selection, candidate)
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("no full-screen version available for %s", app.name)
+		}
+	}
+	return selection, nil
 }
 
 var fullscreenReplacedMenus = []plugin{
@@ -546,7 +566,7 @@ func installReplacing(r remoteRunner, gateway string, screen panel, recoverLock,
 			if err != nil {
 				return tx, err
 			}
-			if app.name != "WiredCarPlay" && width < wideLayoutWidth && (name == app.name+".xml" || name == app.name+"_ALL_Images.zip") {
+			if width < wideLayoutWidth && (name == app.name+".xml" || name == app.name+"_ALL_Images.zip") {
 				switch {
 				case width == layout.layoutWidth():
 					data, err = bundled.ReadFile(fmt.Sprintf("payload/layouts/%dx%d/%s", layout.width, layout.height, name))

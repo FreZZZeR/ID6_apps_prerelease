@@ -73,11 +73,11 @@ func perform(in request) outcome {
 		return fail(errors.New("Choose a matching head unit and menu."))
 	}
 	if in.Projection != "" {
-		if in.EntryNav || in.Fullscreen || (in.Uninstall && in.Projection != "wired-carplay") || len(in.Apps) != 0 {
+		if in.EntryNav || in.Fullscreen || in.Uninstall || len(in.Apps) != 0 {
 			return fail(errors.New("Choose one projection option at a time."))
 		}
 		switch {
-		case in.Platform == "nbt" && (in.Projection == "carplay-hud" || in.Projection == "android-usb" || in.Projection == "wired-carplay"):
+		case in.Platform == "nbt" && in.Projection == "carplay-hud":
 		default:
 			return fail(errors.New("This projection option is unavailable for the selected head unit."))
 		}
@@ -142,6 +142,13 @@ func perform(in request) outcome {
 		if err != nil {
 			return fail(err)
 		}
+		if !in.Uninstall {
+			selection, err = fullScreenSelection(selection)
+			if err != nil {
+				return fail(err)
+			}
+			in.Fullscreen = true
+		}
 	}
 	in.normalizeAddresses()
 	if _, err := usableIP(in.Gateway); err != nil {
@@ -190,14 +197,7 @@ func perform(in request) outcome {
 			return fail(errors.New("This package requires an NBT Evo head unit running QNX 6.5 on ARM."))
 		}
 		runner.commandTimeout = 90 * time.Second
-		var message string
-		if in.Projection == "wired-carplay" {
-			message, err = performWiredCarPlay(runner, settings, in.CheckOnly, in.Uninstall)
-		} else if in.Projection == "carplay-hud" {
-			message, err = performCarPlay(runner, in.CheckOnly)
-		} else {
-			message, err = performAndroidUSB(runner, in.CheckOnly)
-		}
+		message, err := performCarPlay(runner, in.CheckOnly)
 		if err != nil {
 			return fail(err)
 		}
@@ -252,7 +252,7 @@ func perform(in request) outcome {
 		"Installed and verified %d menus on %s (%s). Restart iDrive while parked. Backup on head unit: %s",
 		len(selection), result.Version, result.Display, backup)
 	if !approvedFrameworkPair(result.pair) || (in.Fullscreen && result.pair != profiles["NBTevo_N18032I"]) {
-		message += "\nEarly beta: verify menu loading on this firmware while parked."
+		message += "\nVerify menu loading on this firmware while parked."
 	}
 	if result.gatewayUnavailable {
 		message += "\nThe gateway did not answer. Apps that use ENET diagnostics need a reachable gateway."

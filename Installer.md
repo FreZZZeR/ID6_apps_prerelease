@@ -1,6 +1,6 @@
-# iDriveDeck Desktop Installer v0.7.20
+# iDriveDeck Desktop Installer v0.7.21
 
-[Download the installer](https://github.com/inotbarnacle/iDriveDeck/releases/tag/installer-v0.7.20). The macOS app supports Apple silicon and Intel Macs. On Windows, open the x64 folder for Intel or AMD PCs, or the ARM64 folder for Windows on ARM.
+[Download the installer](https://github.com/inotbarnacle/iDriveDeck/releases/tag/installer-v0.7.21). The macOS app supports Apple silicon and Intel Macs. On Windows, open the x64 folder for Intel or AMD PCs, or the ARM64 folder for Windows on ARM.
 
 ## Enable temporary SSH on NBT Evo
 
@@ -12,7 +12,7 @@
 
 1. Unzip the download and open **ID6Apps Installer**. It opens a page in your browser on the local computer.
 2. For NBT Evo, choose the adapter. Leave the head unit IP blank for automatic discovery. Enter the IP in **Connection settings** if you know it or discovery fails. The installer uses the default SSH password.
-3. Select the menus you want. Choose MHD+ Suite, Bootmod3 Suite, MG Flasher, or no tuning suite. WarmDeck shows engine oil, coolant, and transmission warm-up progress. xDrive Control is experimental and depends on the DSC controller.
+3. Select the menus you want. Choose MHD+ Suite, Bootmod3 Suite, MG Flasher, or no tuning suite. WarmDeck shows engine oil, coolant, and transmission warm-up progress. xDrive Control depends on the DSC controller.
 4. Choose **Check compatibility**. Verify the SSH fingerprint for your head unit when prompted. For NBT Evo, the check reports the firmware profile status, display size, and diagnostic gateway. See the [compatibility matrix](https://github.com/inotbarnacle/iDriveDeck/blob/main/source/docs/COMPATIBILITY.md) for the evidence behind each profile.
 5. Choose **Install selected menus**. Wait for verification and record the backup path. Restart iDrive while parked, then open the menus under **My Vehicle**.
 
@@ -26,11 +26,11 @@ Display layouts follow Andreas Boehm’s measured RHMI coordinate rules.
 
 ## Head unit choices
 
-Select **NBT Evo** for the standard menus or choose **Install full-screen
+Select **NBT Evo** and **Install full-screen
 apps** to install the independent dashboards together. The full-screen
 installer supports 800 × 480, 960 × 480, 1280 × 480, 1440 × 540 and
 1920 × 720. It detects the panel and installs the matching layout.
-Unverified NBT Evo firmware is available as early beta. Installing backs up
+Firmware without a verified runtime profile can also be installed. Installing backs up
 the previous ID6Apps menu set and retires managed menus outside the new
 selection. HUD Gauges is retired and excluded. The full-screen installer can
 also install full-screen Bootmod3 Suite or MG Flasher instead of MHD+ Suite,
@@ -48,10 +48,10 @@ status block recorded on an F82 M4.
 If the transmission does not return a usable value, the temperature stays blank.
 Use **OPTIONS → Temperature units** in WarmDeck to switch between Celsius and Fahrenheit.
 
-Select **EntryNav2 (early beta)** for native menus and choose 1280 × 480
-or the 6.5-inch 800 × 480 layout. Connect over wired ENET and supply the
+Select **EntryNav2** for native menus. The installer detects the
+display resolution automatically, and a manual resolution override is available. Connect over wired ENET and supply the
 head unit IP and existing SSH password. The
-installer prefers an exact framework match and offers the reference beta
+installer prefers an exact framework match and offers the reference
 builds for other firmware. Each archive still checks platform, storage,
 connector conflicts, and loader dependencies before installing. Previous
 managed menus are backed up before replacement.
@@ -65,4 +65,4 @@ If a reset leaves empty iDriveDeck folders, rerun the current installer. It back
 
 For a working previous setup, record the installer's backup location before changing menus. If you need to roll back, use the matching intact transaction backup and its original folders. See [restore directions](AgentReadMe.md#uninstall).
 
-Use **My Vehicle → ID6 App Updates** on full-screen ID6 for future signed USB packages. The desktop installer installs v0.7.20.
+After the initial desktop installation, use **My Vehicle → ID6 App Updates** to install or update full-screen apps using signed USB packs from the release. See [USB setup](source/docs/USB-INSTALL.md).

@@ -346,7 +346,7 @@ func TestInspectionAllowsUnverifiedFrameworksAndChecksActivePanel(t *testing.T) 
 	}
 	mismatch := fixture
 	mismatch.core = []byte("other core")
-	if got := inspect(mismatch, input, reportsHead); !got.Ready || !strings.Contains(got.Result, "Early beta") {
+	if got := inspect(mismatch, input, reportsHead); !got.Ready || !strings.Contains(got.Result, "Unverified firmware") {
 		t.Fatal(got)
 	}
 	fixture.display = ""
@@ -694,7 +694,7 @@ func TestCaptureOnlyProfileCanInstallAsBeta(t *testing.T) {
 	defer func() { profiles[version] = saved }()
 	got := inspect(fixture, vehicleInput{Head: "169.254.21.10", Gateway: "169.254.21.3"},
 		func(_, _ string) (string, error) { return "169.254.21.10", nil })
-	if !got.Ready || !strings.Contains(got.Result, "Early beta") {
+	if !got.Ready || !strings.Contains(got.Result, "Unverified firmware") {
 		t.Fatalf("unexpected capture-only inspection result: %+v", got)
 	}
 	if profiles["NBTevo_W20204I"] != profiles["NBTevo_V20153I"] || captureOnly["NBTevo_W20204I"] {
@@ -765,7 +765,7 @@ func TestInspectUsesApprovedFrameworkPairForFirmwareVariants(t *testing.T) {
 				app:          tc.app, core: tc.core, display: "- resolution: x=1280, y=480",
 			}
 			got := inspect(fixture, in, gateway)
-			if !got.Ready || got.Version != tc.version || strings.Contains(got.Result, "Early beta") == tc.verified {
+			if !got.Ready || got.Version != tc.version || strings.Contains(got.Result, "Unverified firmware") == tc.verified {
 				t.Fatalf("unexpected inspection: %+v", got)
 			}
 		})

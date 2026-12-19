@@ -25,8 +25,8 @@ dialog{width:min(31rem,calc(100% - 32px));border-radius:12px;border:1px solid #5
 <header><div class="wordmark"><span class="mark" aria-hidden="true"></span>iDriveDeck</div>
 <h1>App installer</h1><p>Install vehicle menus and phone projection for your head unit.</p></header>
 <form id="installer">
-<div class="setup"><label>Head unit<select id="platform"><option value="nbt">NBT Evo (iDrive 6)</option><option value="entry">EntryNav2 (early beta)</option></select></label>
-<label>Operation<select id="operation"><option value="install">Install menus</option><option value="uninstall">Uninstall menus</option><option value="fullscreen">Install full-screen apps</option><option value="remove-fullscreen">Uninstall full-screen apps</option><option value="projection">Phone projection</option></select></label></div>
+<div class="setup"><label>Head unit<select id="platform"><option value="nbt">NBT Evo (iDrive 6)</option><option value="entry">EntryNav2</option></select></label>
+<label>Operation<select id="operation"><option value="fullscreen">Install full-screen apps</option><option value="install">Install EntryNav2 native menus</option><option value="uninstall">Uninstall menus</option><option value="remove-fullscreen">Uninstall full-screen apps</option><option value="projection">Phone projection</option></select></label></div>
 <p class="selection-note" id="selection-note"></p>
 <fieldset id="install-menus"><legend class="mode-title">Menus to install</legend><div id="install-catalog"></div></fieldset>
 <fieldset id="remove-menus" hidden disabled><legend class="mode-title">Menus to uninstall</legend><div id="remove-catalog"></div></fieldset>
@@ -35,12 +35,8 @@ dialog{width:min(31rem,calc(100% - 32px));border-radius:12px;border:1px solid #5
 <fieldset id="fullscreen-menus" hidden disabled><legend class="mode-title">Full-screen apps</legend><fieldset id="full-companions"><div id="full-catalog"></div></fieldset></fieldset>
 <fieldset id="projection" hidden disabled><legend class="mode-title">Phone projection</legend>
 <div class="group" id="evo-projection"><h2>NBT Evo · iDrive 6</h2>
-<label class="choice"><input type="radio" name="phone" value="android-usb" checked><span><strong>Wired Android Auto</strong><small>Install the signed package using the NBTApps agent and select USB mode. Connect a phone to the car’s data USB port.</small></span></label>
-<label class="choice"><input type="radio" name="phone" value="carplay-hud"><span><strong>CarPlayDeck · navigation in HUD</strong><small>Show CarPlay turns on a compatible cluster and head-up display. CarPlayDeck opens under Media/Radio. Requires working CarPlay.</small></span></label>
-<label class="choice"><input type="radio" name="phone" value="wired-carplay"><span><strong>Wired Apple CarPlay</strong><small>Use the factory receiver over USB. Requires active factory CarPlay and a paired iPhone. Starts automatically after iDrive restarts. Includes PCM audio. Vehicle evidence is from NBTevo_N18032I.</small></span></label></div>
-<p id="no-projection" hidden>No compatible wired projection or CarPlay HUD package is available here for EntryNav or EntryNav2.</p>
-<p class="hint" id="android-other">Without the NBTApps agent, use the <a href="https://turbocode.shop/nbt-evo-android-auto/" target="_blank" rel="noopener noreferrer">standalone Android Auto installer</a>. Select Android Auto over USB in the app settings.</p>
-<p class="hint" id="wired-source" hidden><button type="submit" id="remove-wired">Uninstall wired CarPlay</button></p>
+<label class="choice"><input type="radio" name="phone" value="carplay-hud" checked><span><strong>CarPlayDeck · navigation in HUD</strong><small>Show CarPlay turns on a compatible cluster and head-up display. CarPlayDeck opens under Media/Radio. Requires working CarPlay.</small></span></label>
+<p id="no-projection" hidden>No compatible CarPlay HUD package is available here for EntryNav or EntryNav2.</p>
 </fieldset>
 <details id="connection">
 <summary>Connection settings</summary>
@@ -81,7 +77,7 @@ const catalog = [
   ['Vehicle tools', [
     ['EngineCodes','Engine Fault Codes','Read engine fault codes and their descriptions.'],
     ['DPFDeck','DPFDeck','Check diesel particulate filter loading and regeneration status.'],
-    ['XDriveControl','xDrive Control','Select supported drivetrain modes on compatible DSC units. Experimental.'],
+    ['XDriveControl','xDrive Control','Select supported drivetrain modes on compatible DSC units.'],
     ['BEAMer','BEAMer','Select exterior lighting patterns.'],
     ['ExhaustFlap','Standalone Exhaust Flap','Remove the legacy exhaust flap control.'],
     ['ID6LibraryLab','ID6 App Updates','Apply signed iDriveDeck updates from a USB drive.']]],
@@ -149,8 +145,8 @@ for (const mode of ['install','remove','full']) buildCatalog(mode);
 let lastEntryMode;
 function updateOperation() {
   const entry = platform.value === 'entry';
-  for (const option of operation.options) option.disabled = entry && !['install', 'uninstall', 'projection'].includes(option.value);
-  if (operation.selectedOptions[0].disabled) operation.value = 'install';
+  for (const option of operation.options) option.disabled = entry ? !['install', 'uninstall'].includes(option.value) : option.value === 'install';
+  if (operation.selectedOptions[0].disabled) operation.value = entry ? 'install' : 'fullscreen';
   const projection = operation.value === 'projection';
   const removing = operation.value === 'uninstall' || operation.value === 'remove-fullscreen';
   const full = operation.value === 'fullscreen' || operation.value === 'remove-fullscreen';
@@ -172,17 +168,14 @@ function updateOperation() {
   if (entry) byID('adapter').value = 'enet';
   const phone = document.querySelector('input[name="phone"]:checked').value;
   const agent = projection && !entry;
-  const reference = agent && phone === 'wired-carplay';
   byID('projection').hidden = byID('projection').disabled = !projection;
   byID('evo-projection').hidden = !agent;
   byID('no-projection').hidden = !entry;
-  byID('android-other').hidden = !(agent && phone === 'android-usb');
-  byID('wired-source').hidden = !reference;
   byID('connection').hidden = projection && !agent;
   install.hidden = projection && entry;
   check.hidden = check.disabled = removing || (projection && !agent);
   check.textContent = 'Check compatibility';
-  install.textContent = projection ? (phone === 'wired-carplay' ? 'Install wired CarPlay' : phone === 'carplay-hud' ? 'Install CarPlayDeck' : 'Install wired Android Auto') : removing ? 'Uninstall selected menus' : full ? 'Install full-screen apps' : 'Install selected menus';
+  install.textContent = projection ? 'Install CarPlayDeck' : removing ? 'Uninstall selected menus' : full ? 'Install full-screen apps' : 'Install selected menus';
 }
 operation.addEventListener('change', updateOperation);
 byID('projection').addEventListener('change', updateOperation);
@@ -205,7 +198,7 @@ async function run(request) {
   check.disabled = true;
   install.disabled = true;
   quit.disabled = true;
-  operation.disabled = platform.disabled = byID('remove-wired').disabled = true;
+  operation.disabled = platform.disabled = true;
   const progress = request.Projection ? 'Checking the head unit and verifying the projection package…' :
     request.Uninstall ? 'Moving selected menus to backup…' :
     request.CheckOnly ? 'Checking compatibility…' : 'Checking iDrive and installing selected menus…';
@@ -224,7 +217,7 @@ async function run(request) {
   } catch (error) {
     report(error.message, true);
   } finally {
-    operation.disabled = platform.disabled = byID('remove-wired').disabled = false;
+    operation.disabled = platform.disabled = false;
     updateOperation();
     install.disabled = false;
     quit.disabled = false;
@@ -240,7 +233,7 @@ form.addEventListener('submit', event => {
   if (operation.value === 'projection') {
       const phone = fields.get('phone');
     if (entry) return;
-    return run({Platform: platform.value, Projection: phone, CheckOnly: checkOnly, Uninstall: event.submitter === byID('remove-wired'), Head: byID('head').value,
+    return run({Platform: platform.value, Projection: phone, CheckOnly: checkOnly, Head: byID('head').value,
       Gateway: byID('gateway').value, WiFi: byID('adapter').value === 'wifi'});
   }
   const apps = full ? fields.getAll('fullApp') : fields.getAll(entry ? 'entryApp' : removing ? 'remove' : 'apps');

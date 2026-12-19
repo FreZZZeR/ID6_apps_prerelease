@@ -38,13 +38,10 @@ Place the signed `ID6Apps.update` at the top of the USB drive, then open **My Ve
 Choose an action and press **Confirm** to start it.
 
 - **Update installed apps** applies newer entries to apps already installed.
-- **Install new apps** adds eligible missing apps from the package to the native
-  **My Vehicle** menu. Fresh installs skip Bootmod3 and xDrive. Restart iDrive
-  after either operation reports success.
+- **Install new apps** adds full-screen menus from a matching signed USB package.
+  Restart iDrive after an update reports success.
 
-The worker checks the signature, matching framework hashes, and display profile.
-It uses the desktop installer's shared storage lock. The signed package installs
-standalone My Vehicle apps. The full-screen variants are installed through this QNX bundle.
+The worker checks the signature, matching framework and installed renderer hashes, and display profile. It uses the desktop installer's shared storage lock. The full-screen library and App Updates must already have been installed via the desktop installer.
 
 ## Native builds
 

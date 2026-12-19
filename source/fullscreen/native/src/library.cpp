@@ -344,7 +344,7 @@ class ID6LibraryLab : public bmw::PluginApp {
         if (pipe(ends) < 0) { status(page_,"Could not open the USB worker channel."); return true; }
         char path[176];
         snprintf(path,sizeof path,"%s/library-usb-update-qnx",kRoot);
-        const char *args[] = {path, Action == 261 ? "--install-new" : "--update", 0};
+        const char *args[] = {path, Action == 261 ? "--install-fullscreen" : "--update", 0};
         if (fcntl(ends[0],F_SETFL,O_NONBLOCK) == 0 &&
             fcntl(ends[0],F_SETFD,FD_CLOEXEC) == 0 && fcntl(ends[1],F_SETFD,FD_CLOEXEC) == 0)
             usbChild_ = launch(args,ends[1]);

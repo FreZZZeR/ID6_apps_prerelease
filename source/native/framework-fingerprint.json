@@ -16,7 +16,6 @@
   "libShiftDeck.so",
   "libSportDeck.so",
   "libWarmDeck.so",
-  "libWiredCarPlay.so",
   "libXDriveControl.so"
  ],
  "frameworks": {

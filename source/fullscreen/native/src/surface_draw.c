@@ -383,7 +383,7 @@ static void hub(struct canvas c, const struct surface_state *s)
     if (s->page >= surface_update_confirm) {
         bool install = s->page == surface_install_confirm;
         text(c,121,47,install ? "Install new apps" : "Update installed apps",bright,24);
-        text(c,121,87,install ? "Add compatible missing apps to My Vehicle." :
+        text(c,121,87,install ? "Add full-screen apps from the USB package." :
                                 "Refresh matching apps already on this iDrive.",muted,17);
         button(c,121,124,225,34,"Confirm",true);
         text(c,121,180,s->status[0] ? s->status : "Press Back to return to Updates.",bright,16);
@@ -393,7 +393,7 @@ static void hub(struct canvas c, const struct surface_state *s)
         text(c,121,45,"USB packages",bright,23);
         buttons(c,usb_controls,COUNT(usb_controls),s->selection);
         text(c,131,113,"Refresh apps already installed.",muted,13);
-        text(c,380,113,"Add supported apps to My Vehicle.",muted,13);
+        text(c,380,113,"Add full-screen apps.",muted,13);
         fill(c,121,151,495,1,frame);
         text(c,121,158,s->status[0] ? s->status : "Use ID6Apps.update at the root of the USB drive.",bright,16);
         return;
