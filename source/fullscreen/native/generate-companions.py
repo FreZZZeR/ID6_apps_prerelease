@@ -109,14 +109,36 @@ def generate(source):
                 hint = ''
             if name == 'XDriveControl':
                 status_model = 50
-                if state_id == 100:
-                    result = components.find('list[@model="50"]')
-                    if result is None:
-                        result = components.find('label[@model="50"]')
-                    properties = result.find('properties')
-                    if properties is not None:
-                        result.remove(properties)
-                    position(result, 48, 375, 1184, 70)
+                if root.find("models/raListModel[@id='50']") is None:
+                    root.find("models/raDataModel[@id='50']").tag = 'raListModel'
+                    for label in root.findall(".//components/label[@model='50']"):
+                        label.tag = 'list'
+                # Keep the drive controls aligned with the overlay. A separate
+                # flow-layout page lets BMW scroll the report without a drive action.
+                detail_id = 150 + state_id - 100
+                item(actions,'hmiAction',id=detail_id,target=detail_id)
+                item(actions,'raAction',id=8800+state_id)
+                detail = item(root.find('hmiStates'),'hmiState',id=detail_id,
+                              parentId=state_id,text='Full status')
+                report = item(item(detail,'components'),'list',id=400+state_id,model=50)
+                item(item(report,'properties'),'property',id=2,value='true')
+                button = item(components,'button',id=500+state_id,text='Full status',
+                              action=detail_id,selectAction=8800+state_id)
+                position(button,48,236,544,64)
+                for node in components:
+                    if node.tag not in ('label','list'):
+                        continue
+                    props = node.find('properties')
+                    if props is not None:
+                        node.remove(props)
+                    if node.get('model') == '50':
+                        position(node,25,315,1170,106)
+                    elif node.get('model') in ('51','52'):
+                        position(node,48,100 if node.get('model')=='51' else 162,544,52)
+                    else:
+                        position(node,25,50,580,178)
+                    if node.tag == 'list':
+                        item(node.find('properties'),'property',id=2,value='false')
             start = len(buttons)
             for offset, button in enumerate(controls):
                 action = int(button.get('action'))
@@ -149,7 +171,7 @@ def generate(source):
                     index = offset-maps
                     position(button,2*(26+(index%columns)*(width+10)),206+50*(index//columns),2*width,44)
                 elif name == 'XDriveControl':
-                    position(button, 2*316, 2*(49+46*offset), 2*300, 76)
+                    position(button,632,84+76*offset,600,64)
                 elif palette:
                     position(button,64+232*(offset%5),86+78*(offset//5),210,64)
                 elif wallpaper:

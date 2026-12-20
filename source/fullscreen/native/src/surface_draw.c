@@ -422,20 +422,22 @@ static void map_card(struct themed_canvas c, int x, int y, int width, int height
 
 static void draw_xdrive(struct themed_canvas c, const struct surface_state *s, const struct companion_page *p)
 {
-    card(c,24,49,272,130,false);
-    text(c,38,59,"Transfer case",muted,15);
-    const char *mode = value(s,0);
-    text(c,38,82,mode,bright,word_width(mode,32)<238 ? 32 : 26);
-    if (s->values[1][0])
-        text(c,38,141,s->values[1],muted,word_width(s->values[1],16)<238 ? 16 : 13);
+    card(c,24,42,272,70,false);
+    text(c,36,44,"Transfer case",muted,12);
+    const char *mode = s->xdrive.mode[0] ? s->xdrive.mode : "--";
+    text(c,36,58,mode,bright,27);
+    if (s->xdrive.controller[0])
+        text(c,36,92,s->xdrive.controller,muted,word_width(s->xdrive.controller,15)<238 ? 15 : 13);
+    button(c,24,118,272,32,"Full status",s->selection==xdrive_status_select+p->id);
 
     for (unsigned i=0;i<p->count;++i) {
         const struct companion_button *control = &companion_buttons[p->first+i];
-        button(c,316,49+46*i,300,38,control->label,s->selection==control->select);
+        button(c,316,42+38*i,300,32,control->label,s->selection==control->select);
     }
-    if (p->hint[0]) text(c,24,188,p->hint,muted,14);
-    if (s->status[0])
-        text(c,24,212,s->status,bright,word_width(s->status,16)<592 ? 16 : 13);
+    if (p->hint[0]) text(c,24,154,p->hint,muted,14);
+    const char *rows[]={s->status,s->xdrive.more[0],s->xdrive.more[1]};
+    for (unsigned i=0;i<COUNT(rows);++i)
+        text(c,24,174+20*i,rows[i],bright,xdrive_status_font);
 }
 
 static void radar_ring(struct themed_canvas c, int cx, int cy, int radius)

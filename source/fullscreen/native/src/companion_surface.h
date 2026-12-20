@@ -2,6 +2,7 @@
 #define ID6_COMPANION_SURFACE_H
 
 #include "surface_session.h"
+#include "xdrive_status.h"
 #include "companions.h"
 #include "gauge_core.h"
 #include <stdlib.h>
@@ -13,7 +14,8 @@ class CompanionSurface {
         unsigned page, selection, remembered;
         bool handle(const bmw::Parcel& data) {
             if (selection) {
-                if (ID6_MENU_SURFACE==surface_hud) screen->rememberSelection(page,selection);
+                if (ID6_MENU_SURFACE==surface_hud || ID6_MENU_SURFACE==surface_xdrive)
+                    screen->rememberSelection(page,selection);
                 if (screen->active_!=page) return true;
                 screen->selected_=selection;
             } else {
@@ -34,6 +36,7 @@ class CompanionSurface {
     bool queued_, updateQueued_;
     char models_[128][96];
     char mainStatus_[96];
+    XDriveStatus xdriveStatus_;
 
     void draw() {
         renderer_.reap();
@@ -59,9 +62,9 @@ class CompanionSurface {
                 }
             }
             if (ID6_MENU_SURFACE==surface_xdrive) {
-                for (unsigned i=0;i<2;++i)
-                    snprintf(state.values[i],sizeof state.values[i],"%.*s",
-                             static_cast<int>(sizeof state.values[i])-1,models_[51+i]);
+                snprintf(state.xdrive.mode,sizeof state.xdrive.mode,"%.35s",models_[51]);
+                snprintf(state.xdrive.controller,sizeof state.xdrive.controller,"%.71s",models_[52]);
+                xdriveStatus_.copyTo(state);
             }
             if (ID6_MENU_SURFACE==surface_sport || ID6_MENU_SURFACE==surface_dpf) {
                 for (unsigned i=0;i<9;++i)
@@ -113,9 +116,15 @@ class CompanionSurface {
         post(pollKey,100u);
     }
 
+    // RHMI restores the originating button on BACK without another select event.
+    // The xDrive owner handles main-page focus itself, so use its status route.
+    static unsigned selectionAnchor(unsigned page) {
+        return ID6_MENU_SURFACE==surface_xdrive ? xdrive_status_select+page : 0;
+    }
+
     void rememberSelection(unsigned page,unsigned selection) {
         for (unsigned i=0;i<used_;++i)
-            if (routes_[i].page==page && !routes_[i].selection) {
+            if (routes_[i].page==page && routes_[i].selection==selectionAnchor(page)) {
                 routes_[i].remembered=selection;
                 return;
             }
@@ -123,7 +132,7 @@ class CompanionSurface {
 
     unsigned previousSelection(unsigned page) const {
         for (unsigned i=0;i<used_;++i)
-            if (routes_[i].page==page && !routes_[i].selection) return routes_[i].remembered;
+            if (routes_[i].page==page && routes_[i].selection==selectionAnchor(page)) return routes_[i].remembered;
         return 0;
     }
 
@@ -154,6 +163,8 @@ public:
         for (unsigned i=0;i<sizeof companion_pages/sizeof companion_pages[0];++i) {
             const companion_page& page=companion_pages[i];
             if (page.kind!=ID6_MENU_SURFACE) continue;
+            if (ID6_MENU_SURFACE==surface_xdrive)
+                registerRoute(page.id,xdrive_status_select+page.id);
             if (page.id!=ownerFocus && page.id!=secondOwnerFocus) registerRoute(page.id,0);
             for (unsigned offset=0;offset<page.count;++offset)
                 registerRoute(page.id,companion_buttons[page.first+offset].select);
@@ -170,7 +181,8 @@ public:
         if (focused) {
             const companion_page *detail=companion_lookup(ID6_MENU_SURFACE,page);
             active_=page;
-            selected_=ID6_MENU_SURFACE==surface_hud ? previousSelection(page) : 0;
+            selected_=(ID6_MENU_SURFACE==surface_hud || ID6_MENU_SURFACE==surface_xdrive)
+                ? previousSelection(page) : 0;
             if (!selected_ && detail && detail->count) selected_=companion_buttons[detail->first].select;
         } else if (active_==page) {
             active_=0;
@@ -180,10 +192,14 @@ public:
     }
 
     void update(unsigned model, const char *value) {
-        if (model>=128 || !strcmp(models_[model],value)) return;
-        snprintf(models_[model],sizeof models_[model],"%s",value);
-        for (char *p=models_[model];*p;++p)
-            if (*p=='\r' || *p=='\n') *p=' ';
+        if (ID6_MENU_SURFACE==surface_xdrive && model==50) {
+            xdriveStatus_.update(value);
+        } else {
+            if (model>=128 || !strcmp(models_[model],value)) return;
+            snprintf(models_[model],sizeof models_[model],"%s",value);
+            for (char *p=models_[model];*p;++p)
+                if (*p=='\r' || *p=='\n') *p=' ';
+        }
         if (ID6_MENU_SURFACE==surface_mg && (model==50 || model==51))
             snprintf(mainStatus_,sizeof mainStatus_,"%s",models_[model]);
         if (app_ && active_ && !updateQueued_) {

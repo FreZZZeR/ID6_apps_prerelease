@@ -83,6 +83,29 @@ class CompanionTextTest(unittest.TestCase):
         self.assertIsNotNone(xml.find(".//models/raDataModel[@id='51']"))
         self.assertIsNotNone(xml.find(".//models/raDataModel[@id='52']"))
 
+    def test_xdrive_details_are_scrollable_and_cannot_issue_drive_commands(self):
+        xml = self.generate(NATIVE)
+        for state, actions in ((100, ['21','11','12']), (101, ['22']), (102, ['23'])):
+            controls = xml.find(f".//hmiState[@id='{state}']/components")
+            buttons = controls.findall('button')
+            self.assertEqual([b.get('action') for b in buttons[:-1]], actions)
+            self.assertEqual(buttons[-1].get('selectAction'),str(8800+state))
+            route = xml.find(".//hmiAction[@id='%s']" % buttons[-1].get('action'))
+            detail = xml.find(".//hmiState[@id='%s']" % route.get('target'))
+            self.assertEqual(detail.get('parentId'),str(state))
+            self.assertEqual(len(detail.find('components')),1)
+            report = detail.find("components/list[@model='50']")
+            self.assertIsNone(report.get('action'))
+            self.assertIsNone(report.get('selectAction'))
+            self.assertEqual(report.find("properties/property[@id='2']").get('value'),'true')
+            self.assertEqual(len(report.findall("properties/property")),1)
+            self.assertEqual(controls.find("list[@model='50']/properties/property[@id='2']").get('value'),'false')
+            for i, button in enumerate(buttons):
+                geometry = [int(button.find(f"properties/property[@id='{key}']").get('value'))
+                            for key in (20,21,9,10)]
+                self.assertEqual(geometry, [48,236,544,64] if button is buttons[-1]
+                                 else [632,84+76*i,600,64])
+
     def test_legacy_label_pages_remain_supported(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory)

@@ -250,7 +250,7 @@ build/test-boost-deck-n57: tests/test_boost_deck.cpp tests/dashboard_sdk/bmw_lis
 build/test-boost-rail-scale: tests/test_boost_rail_scale.cpp src/plugins/boost_rail_scale.h src/common/gauge_preferences.h build/boost-test-core.o $(HEADERS) | build
 	$(CXX) -O2 -std=gnu++98 -Wall -Wextra -Werror $(INCLUDES) tests/test_boost_rail_scale.cpp build/boost-test-core.o -lm -o $@
 
-N57_TESTS = build/test-boostdeck-assignments build/test-boost-deck-n57 build/test-boost-rail-scale build/test-n57 build/test-drive-frame build/test-gauge-coexistence build/test-shift-scale build/test-shift-window build/test-shift-deck-n57 build/test-shift-deck-smooth build/test-power-history build/test-power-rpm-plot build/test-sport-deck-host build/test-fullscreen-telemetry build/test-gauges-extended build/test-launch-deck-n57 build/test-xdrive-status
+N57_TESTS = build/test-boostdeck-assignments build/test-boost-deck-n57 build/test-boost-rail-scale build/test-n57 build/test-drive-frame build/test-gauge-coexistence build/test-shift-scale build/test-shift-window build/test-shift-deck-n57 build/test-shift-deck-smooth build/test-power-history build/test-power-rpm-plot build/test-sport-deck-host build/test-fullscreen-telemetry build/test-gauges-extended build/test-launch-deck-n57 build/test-xdrive-status build/test-xdrive-surface
 
 test: test-n57-support
 
@@ -297,6 +297,9 @@ test-contributed: build/test-sport-deck build/test-sport-controls build/test-dpf
 
 SURFACE_NATIVE = ../fullscreen/native
 SURFACE_HEADERS = $(wildcard $(SURFACE_NATIVE)/src/*.h $(SURFACE_NATIVE)/generated/*.h)
+build/test-xdrive-surface: $(SURFACE_NATIVE)/test_xdrive_surface.cpp $(SURFACE_HEADERS) tests/dashboard_sdk/bmw_list.h src/common/gauge_core.h | build
+	$(CXX) -O2 -std=gnu++98 -Wall -Wextra -Werror -Itests/dashboard_sdk -I$(SURFACE_NATIVE)/generated $(INCLUDES) $< -o $@
+
 build/test-fullscreen-telemetry: $(SURFACE_NATIVE)/test_n57_telemetry.cpp $(SURFACE_NATIVE)/src/library.cpp $(SURFACE_HEADERS) $(CDS_HEADER) tests/dashboard_sdk/bmw_list.h src/plugins/boostdeck_assignments.h src/plugins/boost_rail_scale.h src/plugins/shift_window.h src/ipc/drive_frame.h src/common/n57.h build/gauge_core.o build/launch_timer.o | build
 	$(CXX) -O2 -std=gnu++98 -Wall -Wextra -Werror -fno-access-control -Itests/dashboard_sdk -I$(SURFACE_NATIVE)/generated -I$(SURFACE_NATIVE)/telemetry/ipc $(INCLUDES) $< build/gauge_core.o build/launch_timer.o -lm -o $@
 
