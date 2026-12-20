@@ -1,5 +1,14 @@
 # Change notes
 
+## v0.8.0
+
+- Adds individually selectable menus and optional App Updates and CarPlayDeck.
+- Adds Default, CarPlay Style, Frutiger and HUD Minimal themes, with selectable CarPlay Style backgrounds.
+- Uses the factory OnOff application reset for iDrive Appearance and CarPlayDeck.
+- Adds full-screen HUD-Deck with Tach1, a configurable shift light, rev range, and red light and speed camera alerts with 124 selectable countries.
+- Updates HUD-Deck controller navigation and keeps a single HUD renderer active.
+- Expands CarPlayDeck support for compatible MOST and Ethernet clusters, HUDs, and optical EntryNav2 HUDs.
+
 ## v0.7.22
 
 - Adds BMW Car Data Service as a third telemetry source for the full-screen NBT Evo gauges alongside Ethernet diagnostics and automatic MOST fallback.

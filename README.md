@@ -2,7 +2,9 @@
 
 Vehicle gauges, tuning controls, diagnostics, and more under **My Vehicle** on BMW NBT Evo ID6 and EntryNav2.
 
-[Download v0.7.22 for macOS or Windows](https://github.com/inotbarnacle/iDriveDeck/releases/tag/installer-v0.7.22) · [Installation guide](Installer.md) · [Change notes](CHANGELOG.md)
+Videos of the latest update can be found on Instagram at [@b58devkev](https://www.instagram.com/b58devkev/).
+
+[Download v0.8.0 for macOS or Windows](https://github.com/inotbarnacle/iDriveDeck/releases/tag/installer-v0.8.0) · [Installation guide](Installer.md) · [Change notes](CHANGELOG.md)
 
 ## NBT Evo ID6
 
@@ -14,10 +16,11 @@ Full-screen NBT Evo gauges use three data sources where available. Automatic dia
 
 ### New NBT Evo apps and phone options
 
-- **iDrive Appearance** controls snow and rain across iDrive menus and has separate 20-color palettes for the factory UI and iDriveDeck. Install it to change the shared app accent. Its parent menu includes **Restart iDrive**.
+- **iDrive Appearance** controls snow and rain across iDrive menus and has separate 20-color palettes for the factory UI and iDriveDeck. Install it to change the shared app accent. Choose from Default, CarPlay Style, Frutiger and HUD Minimal themes. Its parent menu includes **Restart iDrive**.
 - **SportDeck** displays vehicle performance data, including a G-force plot. Available readouts depend on the vehicle.
 - **DPFDeck** displays particulate-filter readings and regeneration status on supported diesel engines.
-- **CarPlayDeck** adds CarPlay navigation settings under **Media/Radio** for compatible clusters and head-up displays.
+- **HUD-Deck** adds a configurable factory HUD tachometer (Tach1), gear, shift indicators and country-selectable red light and speed camera alerts. The app selects a HUD renderer automatically for compatible F-series NBT Evo vehicles.
+- **CarPlayDeck** adds CarPlay navigation settings for compatible MOST and Ethernet clusters and head-up displays, with cluster maps or extended guidance on matching NBT Evo firmware, and optical MOST guidance on compatible EntryNav2 systems.
 
 ## EntryNav2
 
@@ -29,7 +32,7 @@ The available apps include BoostDeck, ShiftDeck, WarmDeck, LaunchDeck, HybridDec
 
 The new installer backs up and removes the previous iDriveDeck or ID6Apps menus that it manages, then installs your selected set. Select every app you want to keep. Record the backup location and restart iDrive after installation.
 
-The desktop installer initially installs **My Vehicle → ID6 App Updates** with the full-screen apps. After that, select a signed USB app pack from the release, copy its `ID6Apps.update` to a FAT32 drive, and choose **Install new apps** or **Update installed apps**. The ARM/QNX installation transaction was tested in an emulator. Physical USB insertion still needs vehicle validation.
+Select **ID6 App Updates** in the desktop installer to expose **My Vehicle → ID6 App Updates**. After that, select a signed USB app pack from the release, copy its `ID6Apps.update` to a FAT32 drive, and choose **Install new apps** or **Update installed apps**. The ARM/QNX installation transaction was tested in an emulator. Physical USB insertion still needs vehicle validation.
 
 [Build and release source](source/docs/RELEASE-BUILD.md) covers the standard NBT Evo apps, full-screen apps, and EntryNav2 ports.
 
@@ -109,3 +112,9 @@ The snow images preview the app's snow effect over emulator captures.
     <td width="50%"><a href="images/v0.7.20/id6-app-updates.png"><img src="images/v0.7.20/id6-app-updates.png" alt="ID6 App Updates" width="360"></a><br>ID6 App Updates</td>
   </tr>
 </table>
+
+## Credits
+
+- [st1ng — CarPlay Advanced](https://github.com/st1ng/nbtevo-carplay-advanced). CarPlayDeck includes this project in the iDriveDeck installer for ease of installation for community members.
+- [ronpyvn — NBT Evo HUD Sport](https://github.com/ronpyvn/nbtevo-hud-sport) for the HUD work used in HUD-Deck.
+- I expanded HUD-Deck's red light and speed camera alerts and added the country database using worldwide OpenStreetMap data from [Speedcams.world](https://speedcams.world), together with official camera data. See [camera data and attribution](source/hud-deck/CAMERA-DATA.md).
