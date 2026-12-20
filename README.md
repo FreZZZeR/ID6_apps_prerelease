@@ -1,4 +1,5 @@
 # iDriveDeck
+if not using OBD with gauges, allow 5 seconds for fallback to initiate and gauges to load!!!
 
 Vehicle gauges, tuning controls, diagnostics, and more under **My Vehicle** on BMW NBT Evo ID6 and EntryNav2.
 
