@@ -8,10 +8,14 @@
 #include "boost_files.h"
 #include "boost_settings_assets.h"
 #include "gauge_core.h"
+#include "n57.h"
+#include "boost_rail_scale.h"
+#include "shift_window.h"
 #include "warm_frame.h"
 #include "road_jet_frame.h"
 #include "launch_records.h"
 #include "surface_session.h"
+#include "../../../entrynav/src/cds_fallback.h"
 #include <arpa/inet.h>
 #include <stdio.h>
 #include <sys/socket.h>
@@ -28,6 +32,9 @@ enum { live_poll_ms = 16, working_poll_ms = 40, idle_poll_ms = 100 };
 const unsigned kEntryPage = ID6_ENTRY_PAGE;
 enum { shift_target_min=6000, shift_target_step=100, shift_target_count=21 };
 const char kShiftPreferences[] = "/var/opt/hmi/data/ID5/ID6FullShiftDeck.prefs";
+const char kShiftWindow[] = ID6_BOOST_DATA_DIR "ShiftDeck.n57.window.prefs";
+const char kRailScale[] = ID6_BOOST_DATA_DIR "BoostDeck.rail-scale";
+enum { engineProfile=BOOST_SETTING_COUNT, railScale, emissions };
 const char kLaunchPreferences[] = "/var/opt/hmi/data/ID5/ID6LibraryLab.launch.prefs";
 const char kBoostPrefs[] = ID6_BOOST_PREFS;
 const char kBoostLayout[] = ID6_BOOST_LAYOUT;
@@ -61,10 +68,15 @@ class ID6LibraryLab : public bmw::PluginApp {
     pid_t child_;
     bool queued_, childStopping_, received_, telemetryFailed_;
     uint64_t lastPacket_;
+    CdsFallback cds_;
+    bool cdsLaunch_;
+    int n57Setting_;
     char last_[9][surface_text_size];
     char surfaceStatus_[96];
     BoostPreferences boostPrefs_;
     BoostLayout boostLayout_;
+    BoostRailScale railScale_;
+    ShiftWindow window_;
     BoostAlerts boostAlerts_;
     uint16_t boostLevels_[9];
     unsigned boostSlot_;
@@ -93,6 +105,7 @@ class ID6LibraryLab : public bmw::PluginApp {
     bool roadHasScene_, codesClearPending_;
 
     void loadBoostConfiguration() {
+        railScale_.load(kRailScale);
         boostPrefs_.load(access(kBoostPrefs,F_OK)==0 ? kBoostPrefs :
                          "/var/opt/hmi/data/ID5/BoostDeck.prefs");
         if (!boostLayout_.load(kBoostLayout))
@@ -101,10 +114,18 @@ class ID6LibraryLab : public bmw::PluginApp {
 
     void refreshBoostSettings() {
         char label[72];
-        for (unsigned i=0;i<=BOOST_SETTING_COUNT;++i) {
-            const unsigned choice=i<BOOST_SETTING_COUNT ? boostPrefs_.choice[i] : boostLayout_.diesel;
+        for (unsigned i=0;i<=emissions;++i) {
+            const unsigned choice=i<BOOST_SETTING_COUNT ? boostPrefs_.choice[i] :
+                i==engineProfile ? boostLayout_.diesel : i==railScale ? railScale_.choice : boostLayout_.hideEmissions;
             snprintf(label,sizeof label,"%s: %s",boost_option_names[i],boost_option_values[i][choice]);
             updateModel(1800u+i,bmw::BasicString<char>(label));
+        }
+        const bmw::Parcel diesel(boostLayout_.diesel);
+        setProperty(930+railScale,3u,diesel);
+        setProperty(930+emissions,3u,diesel);
+        for (unsigned i=0;i<BD_COUNT;++i) {
+            const bool hidden=boostDeckSignalHidden(i,boostLayout_.diesel,boostLayout_.hideEmissions,n57Setting_==1);
+            setProperty(3000u+i,3u,bmw::Parcel(!hidden));
         }
         for (unsigned i=0;i<9;++i) {
             snprintf(label,sizeof label,"Gauge %u: %s",i+1,bd_name(boostLayout_.signal[boostLayout_.diesel][i]));
@@ -122,9 +143,15 @@ class ID6LibraryLab : public bmw::PluginApp {
     }
 
     bool changeBoostOption(unsigned setting,unsigned choice) {
-        if (setting==BOOST_SETTING_COUNT) {
+        if (setting==railScale) {
+            BoostRailScale next=railScale_;
+            next.choice=choice;
+            if (!next.save(kRailScale)) return boostSaveError();
+            railScale_=next;
+        } else if (setting==engineProfile || setting==emissions) {
             BoostLayout next=boostLayout_;
-            next.diesel=choice!=0;
+            if (setting==engineProfile) next.diesel=choice!=0;
+            else next.hideEmissions=choice!=0;
             if (!next.save(kBoostLayout)) return boostSaveError();
             boostLayout_=next;
         } else {
@@ -147,7 +174,8 @@ class ID6LibraryLab : public bmw::PluginApp {
     }
 
     template<unsigned Signal> bool boostGauge(const bmw::Parcel&) {
-        if (boostSlot_>=9) return true;
+        if (boostSlot_>=9 || boostDeckSignalHidden(Signal,boostLayout_.diesel,
+                boostLayout_.hideEmissions,n57Setting_==1)) return true;
         BoostLayout next=boostLayout_;
         next.signal[next.diesel][boostSlot_]=Signal;
         if (!next.save(kBoostLayout)) return boostSaveError();
@@ -199,7 +227,7 @@ class ID6LibraryLab : public bmw::PluginApp {
     }
 
     void showMhdSettings() {
-        char text[36], map[9] = "--";
+        char text[36], map[11] = "--";
         if (map_) snprintf(map,sizeof map,"%u",map_);
         snprintf(text,sizeof text,"Map %s  |  Max cooling %s",map,
                  cooling_ < 0 ? "--" : cooling_ ? "on" : "off");
@@ -344,7 +372,7 @@ class ID6LibraryLab : public bmw::PluginApp {
         if (pipe(ends) < 0) { status(page_,"Could not open the USB worker channel."); return true; }
         char path[176];
         snprintf(path,sizeof path,"%s/library-usb-update-qnx",kRoot);
-        const char *args[] = {path, Action == 261 ? "--install-new" : "--update", 0};
+        const char *args[] = {path, Action == 261 ? "--install-fullscreen" : "--update", 0};
         if (fcntl(ends[0],F_SETFL,O_NONBLOCK) == 0 &&
             fcntl(ends[0],F_SETFD,FD_CLOEXEC) == 0 && fcntl(ends[1],F_SETFD,FD_CLOEXEC) == 0)
             usbChild_ = launch(args,ends[1]);
@@ -433,6 +461,10 @@ class ID6LibraryLab : public bmw::PluginApp {
         state.road_altitude = roadAltitude_;
         state.road_has_scene = roadHasScene_;
         state.shift_target = shift_target_min + shiftTarget_ * shift_target_step;
+        if (page_==shift && n57Setting_==1) {
+            state.shift_target=window_.upper;
+            state.reserved=static_cast<uint8_t>(window_.lower/ShiftWindow::Step);
+        }
         state.warm_fahrenheit = warmFahrenheit_;
         state.launch_mode = launchMode_;
         if (page_ < home || usbPage(page_)) {
@@ -459,7 +491,7 @@ class ID6LibraryLab : public bmw::PluginApp {
 
     void status(unsigned page, const char *text) {
         if (!strcmp(surfaceStatus_,text)) return;
-        snprintf(surfaceStatus_,sizeof surfaceStatus_,"%s",text);
+        snprintf(surfaceStatus_,sizeof surfaceStatus_,"%.*s",static_cast<int>(sizeof surfaceStatus_)-1,text);
         updateModel(600u + page, bmw::BasicString<char>(text));
     }
     void display(unsigned page, unsigned index, const char *text) {
@@ -518,6 +550,7 @@ class ID6LibraryLab : public bmw::PluginApp {
         schedule();
     }
     bool startWorker() {
+        if (n57Setting_<0) return false;
         socket_ = socket(AF_INET, SOCK_DGRAM, 0);
         struct sockaddr_in address;
         memset(&address, 0, sizeof address);
@@ -540,11 +573,13 @@ class ID6LibraryLab : public bmw::PluginApp {
         char gateway[16] = "auto";
         if (!readDiagnosticGateway(gatewayPath, gateway))
             readDiagnosticGateway(ID6_GATEWAY_SETTINGS, gateway);
-        bd_mask selected=0;
-        for (unsigned i=0;i<9;++i) selected|=BD_BIT(boostLayout_.signal[boostLayout_.diesel][i]);
+        bd_mask selected=boostDeckSelectionMask(boostLayout_.signal[boostLayout_.diesel],boostLayout_.diesel,
+                                                boostLayout_.hideEmissions,n57Setting_==1);
         for (unsigned i=0;i<3;++i)
-            if (boostPrefs_.choice[BOOST_COOLANT_ALERT+i]) selected|=BD_BIT(kAlertSignals[i]);
-        if (boostPrefs_.choice[BOOST_OIL_PRESSURE_ALERT]) selected|=BD_BIT(BD_RPM);
+            if (boostPrefs_.choice[BOOST_COOLANT_ALERT+i] &&
+                !boostDeckSignalHidden(kAlertSignals[i],boostLayout_.diesel,boostLayout_.hideEmissions,n57Setting_==1))
+                selected|=BD_BIT(kAlertSignals[i]);
+        if (boostPrefs_.choice[BOOST_OIL_PRESSURE_ALERT] && (!boostLayout_.diesel || n57Setting_==0)) selected|=BD_BIT(BD_RPM);
         snprintf(mask,sizeof mask,"%llu",static_cast<unsigned long long>(selected));
         const char *base[] = {path, "--host", gateway, "--udp-port", udp, 0};
         const char *launchArgs[] = {path, "--host", gateway, "--udp-port", udp, "--speed-only", 0};
@@ -562,80 +597,137 @@ class ID6LibraryLab : public bmw::PluginApp {
         lastPacket_ = bd_mono_ms();
         return true;
     }
-    void render(const char *bytes, unsigned size, uint64_t now) {
+    bool nativeBoostValue(unsigned signal,double& value) const {
+        if (n57Setting_!=0) return false;
+        switch (signal) {
+        case BD_RPM: return cds_.get(CdsFallback::RPM,value);
+        case BD_COOLANT: return cds_.get(CdsFallback::COOLANT,value);
+        case BD_OIL_TEMP: return cds_.get(CdsFallback::OIL,value);
+        default: return false;
+        }
+    }
+    bool renderBoost(const bd_frame* frame,uint64_t now) {
         char value[36];
-        if (page_ == boost) {
-            bd_frame frame;
-            if (!bd_parse(bytes, size, &frame) || frame.demo ||
-                !fresh(now, frame.sent_ms, BD_STALE_MS)) return;
-            for (unsigned i=0;i<9;++i) {
-                const unsigned signal=boostLayout_.signal[boostLayout_.diesel][i];
-                if (bd_is_fresh(&frame,signal,now-frame.sent_ms)) {
-                    const unsigned units=boostPrefs_.units(signal);
-                    const char* unit=bd_unit_selected(signal,units);
-                    const int digits=signal==BD_BATTERY || signal==BD_LAMBDA_TARGET ? 2 :
-                                     signal==BD_RPM || signal==BD_RAIL || signal==BD_ETHANOL ? 0 : 1;
-                    snprintf(value,sizeof value,"%.*f%s%s",digits,bd_display_selected(signal,frame.value[signal],units),
-                             *unit && *unit!='%' ? " " : "",unit);
-                    boostLevels_[i]=bd_bar(signal,frame.value[signal]);
-                } else {
-                    strcpy(value,"--");
-                    boostLevels_[i]=0;
-                }
-                display(boost,i,value);
+        bool live=false;
+        for (unsigned i=0;i<9;++i) {
+            const unsigned signal=boostLayout_.signal[boostLayout_.diesel][i];
+            double sample=0;
+            const bool diagnostic=frame && !boostDeckSignalHidden(signal,boostLayout_.diesel,boostLayout_.hideEmissions,n57Setting_==1) &&
+                                  bd_is_fresh(frame,signal,now-frame->sent_ms);
+            if (diagnostic) sample=frame->value[signal];
+            if (diagnostic || nativeBoostValue(signal,sample)) {
+                const unsigned units=boostPrefs_.units(signal);
+                const bool railSI=boostLayout_.diesel && signal==BD_RAIL && units==2;
+                const char* unit=railSI ? BoostRailScale::unit(units) : bd_unit_selected(signal,units);
+                const int digits=signal==BD_BATTERY || signal==BD_LAMBDA_TARGET ? 2 :
+                                 signal==BD_RPM || (signal==BD_RAIL && !railSI) || signal==BD_ETHANOL ? 0 : 1;
+                snprintf(value,sizeof value,"%.*f%s%s",digits,
+                         railSI ? BoostRailScale::display(sample,units) : bd_display_selected(signal,sample,units),
+                         *unit && *unit!='%' ? " " : "",unit);
+                boostLevels_[i]=railScale_.bar(signal,sample,boostLayout_.diesel);
+                live=true;
+            } else {
+                strcpy(value,"--");
+                boostLevels_[i]=0;
             }
-            checkBoostAlerts(frame,now);
-        } else if (page_ == shift || page_ == launchPage) {
-            drive_frame frame;
-            if (size != sizeof frame) return;
-            memcpy(&frame, bytes, sizeof frame);
-            if (!fresh(now, frame.sampled_ms, DRIVE_STALE_MS)) return;
-            const bool mph = page_ == shift ? shiftMph_ : launchMode_ < LT_0_100;
-            if (frame.kph >= 0)
-                snprintf(value,sizeof value,"%d %s",mph ? (int(frame.kph)*621371+500000)/1000000 : int(frame.kph),
-                         mph ? "mph" : "km/h");
-            else strcpy(value, "--");
-            display(page_, 0, value);
-            if (page_ == launchPage) {
-                if (lt_update(&timer_,frame.sampled_ms,frame.kph)==LT_EV_FINISHED) {
-                    records_ = withFinishedRun(records_,timer_.result_ms);
-                    saveLaunchRecords(recordPath(),records_);
-                }
-                if (timer_.state==LT_ARMED) strcpy(value,"Ready");
-                else lt_format_seconds(lt_elapsed(&timer_,frame.sampled_ms),value,sizeof value);
-                display(page_,1,value);
-                if (!received_) { status(page_, "Worker connected"); received_ = true; }
-                if (records_.last_ms) lt_format_seconds(records_.last_ms,value,sizeof value);
+            display(boost,i,value);
+        }
+        if (frame) checkBoostAlerts(*frame,now);
+        return live;
+    }
+    bool renderDrive(const drive_sample* frame,uint64_t now) {
+        char value[36];
+        const bool mph=page_==shift ? shiftMph_ : launchMode_<LT_0_100;
+        int mkph=frame ? frame->mkph : -1;
+        int rpm=frame ? frame->rpm : -1;
+        double sample;
+        const bool nativeSpeed=n57Setting_==0 && mkph<0 && cds_.get(CdsFallback::SPEED,sample);
+        if (nativeSpeed) mkph=static_cast<int>(sample)*1000;
+        if (n57Setting_==0 && rpm<0 && cds_.get(CdsFallback::RPM,sample)) rpm=static_cast<int>(sample);
+        if (mkph>=0)
+            snprintf(value,sizeof value,"%d %s",drive_display_speed(mkph,!mph),mph ? "mph" : "km/h");
+        else strcpy(value,"--");
+        display(page_,0,value);
+        if (page_==launchPage) {
+            // A timed run must use one speed source throughout.
+            if (nativeSpeed!=cdsLaunch_) {
+                lt_set_mode(&timer_,launchMode_);
+                cdsLaunch_=nativeSpeed;
+            }
+            const uint64_t time=frame && !nativeSpeed ? frame->sampled_ms : now;
+            if (lt_update_mkph(&timer_,time,mkph)==LT_EV_FINISHED) {
+                records_=withFinishedRun(records_,timer_.result_ms);
+                saveLaunchRecords(recordPath(),records_);
+            }
+            if (timer_.state==LT_ARMED) strcpy(value,"Ready");
+            else lt_format_seconds(lt_elapsed(&timer_,time),value,sizeof value);
+            display(page_,1,value);
+            if (records_.last_ms) lt_format_seconds(records_.last_ms,value,sizeof value);
+            else strcpy(value,"--");
+            display(page_,2,value);
+            const uint32_t history[]={records_.previous_ms,records_.third_ms};
+            for (unsigned i=0;i<2;++i) {
+                if (history[i]) lt_format_seconds(history[i],value,sizeof value);
                 else strcpy(value,"--");
-                display(page_,2,value);
-                const uint32_t history[]={records_.previous_ms,records_.third_ms};
-                for (unsigned i=0;i<2;++i) {
-                    if (history[i]) lt_format_seconds(history[i],value,sizeof value);
-                    else strcpy(value,"--");
-                    display(page_,i+3,value);
-                }
-                lastPacket_=now;
-                return;
+                display(page_,i+3,value);
             }
-            if (frame.rpm >= 0) snprintf(value, sizeof value, "%d rpm", int(frame.rpm));
-            else strcpy(value, "--");
-            display(page_, 1, value);
+            return mkph>=0;
+        }
+        if (rpm>=0) snprintf(value,sizeof value,"%d rpm",rpm);
+        else strcpy(value,"--");
+        display(page_,1,value);
+        return mkph>=0 || rpm>=0;
+    }
+    bool renderWarm(const warm_frame* frame,uint64_t now) {
+        char value[36];
+        bool live=false;
+        for (unsigned i=0;i<WARM_COUNT;++i) {
+            double sample=0;
+            const bool diagnostic=frame && fresh(now,frame->sample[i],WARM_STALE_MS) &&
+                                  frame->celsius[i]>=-48 && frame->celsius[i]<=180;
+            if (diagnostic) sample=frame->celsius[i];
+            const CdsFallback::Signal signal=i==WARM_OIL ? CdsFallback::OIL : CdsFallback::COOLANT;
+            if (diagnostic || (i!=WARM_TRANS && cds_.get(signal,sample))) {
+                snprintf(value,sizeof value,"%.1f %c",warm_display_temperature(sample,warmFahrenheit_),
+                         warmFahrenheit_ ? 'F' : 'C');
+                live=true;
+            } else strcpy(value,"--");
+            display(page_,i,value);
+        }
+        return live;
+    }
+    void renderNativeOnly(uint64_t now) {
+        bool live=false;
+        if (page_==boost) live=renderBoost(0,now);
+        else if (page_==shift || page_==launchPage) live=renderDrive(0,now);
+        else if (page_==warm) live=renderWarm(0,now);
+        else return;
+        status(page_,n57Setting_<0 ? "Invalid N57 profile" : live ? "Car Data Service" : "Waiting for valid telemetry");
+    }
+    void render(const char *bytes,unsigned size,uint64_t now) {
+        if (n57Setting_<0) return;
+        uint64_t sampled=now;
+        if (page_==boost) {
+            bd_frame frame;
+            if (!bd_parse(bytes,size,&frame) || frame.demo || !fresh(now,frame.sent_ms,BD_STALE_MS)) return;
+            renderBoost(&frame,now);
+        } else if (page_==shift || page_==launchPage) {
+            drive_sample frame;
+            if (!drive_parse(bytes,size,&frame) || frame.n57!=n57Setting_ ||
+                !fresh(now,frame.sampled_ms,DRIVE_STALE_MS) ||
+                (received_ && frame.sampled_ms<=lastPacket_)) return;
+            if (page_==launchPage && received_ && frame.sampled_ms-lastPacket_>=DRIVE_STALE_MS)
+                lt_update_mkph(&timer_,lastPacket_+1,-1);
+            renderDrive(&frame,now);
+            sampled=frame.sampled_ms;
         } else {
             warm_frame frame;
-            if (size != sizeof frame) return;
-            memcpy(&frame, bytes, sizeof frame);
-            for (unsigned i = 0; i < WARM_COUNT; ++i) {
-                if (fresh(now, frame.sample[i], WARM_STALE_MS) &&
-                    frame.celsius[i]>=-48 && frame.celsius[i]<=180)
-                    snprintf(value, sizeof value, "%.1f %c",
-                             warm_display_temperature(frame.celsius[i],warmFahrenheit_),
-                             warmFahrenheit_ ? 'F' : 'C');
-                else strcpy(value, "--");
-                display(page_, i, value);
-            }
+            if (size!=sizeof frame) return;
+            memcpy(&frame,bytes,sizeof frame);
+            renderWarm(&frame,now);
         }
-        if (!received_) { if (page_!=boost) status(page_, "Worker connected"); received_ = true; }
-        lastPacket_ = now;
+        if (!received_) { if (page_!=boost) status(page_,"Worker connected"); received_=true; }
+        lastPacket_=sampled;
     }
     const char* recordPath() const {
         static const char* const paths[] = {
@@ -647,6 +739,7 @@ class ID6LibraryLab : public bmw::PluginApp {
         return paths[launchMode_];
     }
     void resetLaunch() {
+        cdsLaunch_=false;
         lt_set_mode(&timer_,launchMode_);
         records_ = loadLaunchRecords(recordPath());
         static const char* const modeNames[] = {"0-60 mph","60-130 mph","0-100 km/h","100-200 km/h"};
@@ -763,6 +856,30 @@ class ID6LibraryLab : public bmw::PluginApp {
         return true;
     }
 
+    void configureTelemetry() {
+        // A configured or malformed pin must never fall back to generic CDS readings.
+        if (page_==boost || page_==shift || page_==launchPage) {
+            unsigned index=0;
+            n57Setting_=n57_settings(&index);
+            if (page_==shift) {
+                window_=ShiftWindow();
+                if (n57Setting_==1) window_.load(kShiftWindow);
+                showWindow("");
+            }
+            if (n57Setting_!=0) {
+                cds_.stop();
+                if (page_==boost && n57Setting_==1) migrateN57EngineLoad(boostLayout_.signal);
+                return;
+            }
+        }
+        unsigned properties=0;
+        if (page_==boost) properties=(1u<<CdsFallback::TEMPERATURE)|(1u<<CdsFallback::ENGINE_RPM);
+        else if (page_==warm) properties=1u<<CdsFallback::TEMPERATURE;
+        else if (page_==shift) properties=(1u<<CdsFallback::ENGINE_RPM)|(1u<<CdsFallback::ROAD_SPEED);
+        else if (page_==launchPage) properties=1u<<CdsFallback::ROAD_SPEED;
+        if (properties) cds_.start(*this,properties,bd_mono_ms());
+    }
+
     void focusPage(unsigned Page,bool focused) {
         if (focused && page_ != Page) {
             stopWorker();
@@ -801,6 +918,7 @@ class ID6LibraryLab : public bmw::PluginApp {
             memset(last_,0,sizeof last_);
             memset(surfaceStatus_,0,sizeof surfaceStatus_);
             if (usesWorker(Page)) {
+                configureTelemetry();
                 if (Page != road) clear(Page);
                 if (Page == launchPage) resetLaunch();
                 status(Page,"Connecting to diagnostics");
@@ -849,7 +967,7 @@ class ID6LibraryLab : public bmw::PluginApp {
     }
 
     template<unsigned Target> bool saveShiftTarget(const bmw::Parcel&) {
-        if (saveShiftSettings(Target, shiftMph_)) shiftTarget_ = Target;
+        if (!n57Setting_ && saveShiftSettings(Target, shiftMph_)) shiftTarget_ = Target;
         return true;
     }
 
@@ -865,6 +983,26 @@ class ID6LibraryLab : public bmw::PluginApp {
             display(shift,0,"--");
         }
         showShiftUnits(saved);
+        return true;
+    }
+
+    void showWindow(const char* message) {
+        const bmw::Parcel gasoline(n57Setting_==0), diesel(n57Setting_==1);
+        for (unsigned i=0;i<shift_target_count;++i) setProperty(3700u+i,3u,gasoline);
+        for (unsigned i=0;i<6;++i) setProperty(3730u+i,3u,diesel);
+        char text[72];
+        snprintf(text,sizeof text,"%sWarning %u / strong %u RPM",message,window_.lower,window_.upper);
+        updateModel(1883u,bmw::BasicString<char>(text));
+    }
+
+    template<int Low,int High> bool changeWindow(const bmw::Parcel&) {
+        if (n57Setting_!=1) return true;
+        ShiftWindow next;
+        if (Low || High) next=window_;
+        if ((Low && !next.adjustLower(Low)) || (High && !next.adjustUpper(High)))
+            showWindow("Limit reached. ");
+        else if (!next.save(kShiftWindow)) showWindow("Save failed. ");
+        else { window_=next; showWindow(""); }
         return true;
     }
 
@@ -885,6 +1023,13 @@ class ID6LibraryLab : public bmw::PluginApp {
             action.m_exec=targets[i];
             addHandler(5700+i,action);
         }
+#define WINDOW(lo,hi) &Action::execImpl<ID6LibraryLab,&ID6LibraryLab::changeWindow<lo,hi> >
+        const Handler adjust[]={WINDOW(-100,0),WINDOW(100,0),WINDOW(0,-100),WINDOW(0,100),WINDOW(0,0)};
+#undef WINDOW
+        for (unsigned i=0;i<sizeof adjust/sizeof adjust[0];++i) {
+            action.m_exec=adjust[i];
+            addHandler(5760u+i,action);
+        }
         action.m_exec=&Action::execImpl<ID6LibraryLab,&ID6LibraryLab::toggleShiftUnits>;
         addHandler(5751u,action);
         showShiftUnits(true);
@@ -894,7 +1039,7 @@ class ID6LibraryLab : public bmw::PluginApp {
         registerPage<boostSettings>(214);
         registerPage<boostSettings>(215);
         registerPage<boostSettings>(2180);
-        for (unsigned i=0;i<10;++i) registerPage<boostSettings>(2160+i);
+        for (unsigned i=0;i<=emissions;++i) registerPage<boostSettings>(2160+i);
         typedef bmw::Delegate<bool,const bmw::Parcel&> Action;
         typedef bool (*Handler)(void*,const bmw::Parcel&);
         Action action;
@@ -922,7 +1067,7 @@ class ID6LibraryLab : public bmw::PluginApp {
 #define TEN(row) NINE(row),C(row,9)
         const Handler settings[][10]={
             {TWO(0),C(0,2)},{TWO(1)},{TWO(2)},{TWO(3)},{TWO(4)},
-            {TEN(5)},{TEN(6)},{SIX(7)},{TWO(8)}
+            {TEN(5)},{TEN(6)},{SIX(7)},{TWO(8)},{TWO(9),C(9,2),C(9,3)},{TWO(10)}
         };
 #undef TEN
 #undef NINE
@@ -943,7 +1088,7 @@ public:
         : bmw::PluginApp(dispatcher, name, major, minor, version, cfg, res),
           page_(inactive), workerPage_(inactive), socket_(-1), child_(-1),
           queued_(false), childStopping_(false), received_(false), telemetryFailed_(false), lastPacket_(0),
-          boostSlot_(9), tone_(-1), lastTone_(0),
+          cdsLaunch_(false), n57Setting_(0), boostSlot_(9), tone_(-1), lastTone_(0),
           shiftTarget_(5), shiftMph_(false), warmFahrenheit_(false), launchMode_(LT_0_100), codesStarted_(false),
           codeSize_(0), codeOffset_(0), controlFocus_(0), lamps_(0), map_(0),
           controlUsed_(0), cooling_(-1), usbChild_(-1), usbRead_(-1), usbUsed_(0), roadSample_(0), roadRetryAt_(0), roadMode_(ROAD_JET_WAITING),
@@ -954,7 +1099,7 @@ public:
         memset(boostLevels_,0,sizeof boostLevels_);
         lt_init(&timer_);
     }
-    virtual ~ID6LibraryLab() { stopWorker(); if (usbRead_ >= 0) close(usbRead_); }
+    virtual ~ID6LibraryLab() { cds_.stop(); stopWorker(); if (usbRead_ >= 0) close(usbRead_); }
     virtual bool onInit() {
         if (kEntryPage == updates) {
             registerPage<updates>(210);
@@ -1033,7 +1178,7 @@ public:
         }
         return true;
     }
-    virtual bool onFinalize() { page_=inactive; syncSurface(); surface_.closeChannel(); stopWorker(); return true; }
+    virtual bool onFinalize() { cds_.stop(); page_=inactive; syncSurface(); surface_.closeChannel(); stopWorker(); return true; }
     virtual bool invokeDataUpdate(unsigned key, const bmw::Parcel& data) {
         if (key != poll_key) return bmw::PluginApp::invokeDataUpdate(key, data);
         queued_ = false;
@@ -1049,7 +1194,11 @@ public:
         }
         if (page_ == codes) { pollCodes(); finishPoll(); return true; }
         if (page_ == mhd || page_ == beamer) { pollControl(); finishPoll(); return true; }
-        if (!usesWorker(page_) || telemetryFailed_) { finishPoll(); return true; }
+        cds_.poll(bd_mono_ms());
+        if (!usesWorker(page_) || telemetryFailed_) {
+            if (telemetryFailed_) renderNativeOnly(bd_mono_ms());
+            finishPoll(); return true;
+        }
         if (page_ == road) {
             const uint64_t now = bd_mono_ms();
             if (child_ < 0 && wasRunning) stopWorker();
@@ -1075,12 +1224,14 @@ public:
             status(page_, "Worker stopped. Reopen the page to retry.");
             clear(page_);
             telemetryFailed_ = true;
+            renderNativeOnly(bd_mono_ms());
             finishPoll();
             return true;
         }
         if (child_ < 0 && !startWorker()) {
             status(page_, "Cannot start local telemetry.");
             telemetryFailed_ = true;
+            renderNativeOnly(bd_mono_ms());
             finishPoll();
             return true;
         }
@@ -1092,15 +1243,16 @@ public:
                 if (got <= 0) break;
                 render(packet, static_cast<unsigned>(got), now);
             }
-            if (!fresh(now, lastPacket_, page_ == warm ? unsigned(WARM_STALE_MS) : unsigned(BD_STALE_MS))) {
+            const unsigned timeout=page_==warm ? unsigned(WARM_STALE_MS) :
+                                   page_==shift || page_==launchPage ? unsigned(DRIVE_STALE_MS) : unsigned(BD_STALE_MS);
+            if (!fresh(now,lastPacket_,timeout)) {
                 if (received_) {
                     clear(page_);
-                    if (page_ == launchPage) lt_set_mode(&timer_,launchMode_);
                     received_ = false;
                 }
-                status(page_, "Waiting for valid telemetry");
                 lastPacket_ = now;
             }
+            if (!received_) renderNativeOnly(now);
         }
         finishPoll();
         return true;

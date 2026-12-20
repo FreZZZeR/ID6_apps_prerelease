@@ -162,10 +162,10 @@ class PackageTest(unittest.TestCase):
             self.assertTrue((sport / "boostdeck-collector-qnx").is_file())
             candidate = root / "candidate.zip"
             self.bundle(candidate)
-            with patch.object(stage, "compact_images", side_effect=lambda data, factor, **kw: data):
+            original = (sport / "sportdeck-collector-qnx").read_bytes()
+            with self.assertRaisesRegex(ValueError, "--candidate requires --fullscreen"):
                 stage.stage(package.ROOT, helper, installer, candidate)
-            self.assertEqual((sport / "sportdeck-collector-qnx").read_bytes(),
-                             app_files("SportDeck")["sportdeck-collector-qnx"])
+            self.assertEqual((sport / "sportdeck-collector-qnx").read_bytes(), original)
 
     def test_rejects_tampering_uncovered_paths_private_settings_and_permissions(self):
         with tempfile.TemporaryDirectory() as d:

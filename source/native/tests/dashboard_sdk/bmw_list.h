@@ -11,6 +11,7 @@ class Bundle {};
 struct RHMIInterfaceVersion { unsigned value; };
 template<class T> class BasicString {
 public: std::basic_string<T> value; explicit BasicString(const T* s):value(s){}
+    const T* raw()const {return value.c_str();}
 };
 struct ImageID { unsigned id; explicit ImageID(unsigned i):id(i){} };
 class Variant {
@@ -81,6 +82,15 @@ public:
         std::vector<unsigned> values;
         Posted(const Message& message,unsigned ms):id(message.id),delay(ms),values(message.data.values){}
     };
+    typedef Delegate<bool,const BasicString<unsigned short>&> CdsHandler;
+    std::map<std::string,CdsHandler> cds;
+    void cdsAddPropertyChangedEventHandler(BasicString<char>& key,unsigned,const CdsHandler& handler){cds[key.raw()]=handler;}
+    void cdsRemovePropertyChangedEventHandler(BasicString<char>& key){cds.erase(key.raw());}
+    void testCds(const char* key,const std::string& json){
+        std::vector<unsigned short> wide(json.begin(),json.end());wide.push_back(0);
+        const CdsHandler& h=cds.at(key);
+        assert(h.m_exec(h.m_obj,BasicString<unsigned short>(&wide[0])));
+    }
     unsigned posts;
     std::vector<unsigned> queued;
     std::vector<Posted> messages;

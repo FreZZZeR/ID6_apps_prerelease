@@ -60,6 +60,22 @@ class CompanionTextTest(unittest.TestCase):
         surface = (HERE/'src/companion_surface.h').read_text()
         self.assertIn('ID6_MENU_SURFACE==surface_sport && page==111', surface)
 
+    def test_fullscreen_picker_actions_follow_every_signal_including_bank_numbers(self):
+        signals = re.findall(r'^SIGNAL\(\w+,\s*"([^"]+)"', (NATIVE/'src/common/boost_signals.def').read_text(), re.M)
+        for root in (HERE/'generated', HERE/'generated/layouts/800x480', HERE/'generated/layouts/960x480'):
+            boost = ET.parse(root/'ID6FullBoostDeck.xml')
+            buttons = boost.findall(".//hmiState[@id='2180']/components/button")
+            self.assertEqual([(b.get('text'), b.get('action')) for b in buttons],
+                             [(text, str(4500+i)) for i, text in enumerate(signals)])
+            for i in range(len(signals)):
+                self.assertIsNotNone(boost.find(f".//combinedAction[@id='{4500+i}']/actions/raAction[@id='{5500+i}']"))
+            shift = ET.parse(root/'ID6FullShiftDeck.xml')
+            for model in ('1420', '1421', '601', '1883'):
+                self.assertIsNotNone(shift.find(f".//models/raDataModel[@id='{model}']"))
+            controls = shift.findall(".//hmiState[@id='216']/components/button")
+            self.assertEqual(len(controls), 21 + 5)
+            self.assertEqual([b.get('action') for b in controls[:5]], [str(5760+i) for i in range(5)])
+
     def test_native_multiline_pages_keep_status_and_safety(self):
         xml = self.generate(NATIVE)
         for state in (100, 101, 102):

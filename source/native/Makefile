@@ -117,7 +117,8 @@ build/test-boost-preferences: tests/test_boost_preferences.cpp build/boost-test-
 # Plugin logic on the host, against a fake BMW framework (tests/fake_bmw.cpp). The display transcripts
 # in tests/golden/ come from the plugins before the polling and refresh changes: they must not change.
 PLUGIN_HOST = $(CXX) -std=gnu++98 -O1 -w -fno-access-control -Isdk -Isrc/common -Isrc/ipc -Isrc/plugins -Itests
-PLUGIN_FAKE = tests/fake_bmw.cpp tests/fake_bmw.h build/gauge_core.o build/launch_timer.o
+CDS_HEADER = ../entrynav/src/cds_fallback.h
+PLUGIN_FAKE = $(CDS_HEADER) tests/fake_bmw.cpp tests/fake_bmw.h build/gauge_core.o build/launch_timer.o
 
 build/gauge_core.o: src/common/gauge_core.c src/common/gauge_core.h | build
 	$(CC) -O2 -std=c99 -Isrc/common -c $< -o $@
@@ -172,6 +173,7 @@ check-reap:
 
 test: check-reap build/xdrive-control build/boost-deck build/shift-deck build/mhd-maps build/engine-codes build/test-core build/test-core-locale build/test-most build/test-diag-link build/bootmod3 build/exhaust-flap build/beamer build/road-jet build/test-launch-timer test-launch-records build/test-boost-preferences build/test-warm-progress build/warmdeck-collector build/mgflasher build/hybriddeck-collector build/test-f150
 	./build/test-surface-stream
+	./build/test-surface-themes
 	./build/test-warm-progress
 	./build/test-boost-preferences
 	./build/test-launch-timer
@@ -217,7 +219,7 @@ build/test-power-history: tests/test_power_history.cpp src/plugins/power_history
 build/test-power-rpm-plot: tests/test_power_rpm_plot.cpp src/plugins/power_rpm_plot.h src/plugins/power_history.h build/power-core.o | build
 	$(CXX) -O2 -std=gnu++98 -Wall -Wextra -Werror -DPERF_LAB $(INCLUDES) tests/test_power_rpm_plot.cpp build/power-core.o -lm -o $@
 
-build/test-sport-deck-host: tests/test_sport_deck_host.cpp tests/dashboard_sdk/bmw_list.h src/plugins/sport_deck.cpp src/plugins/power_rpm_plot.h src/plugins/power_history.h src/plugins/sport_n57.h src/plugins/n57_dashboard_values.h src/plugins/hmi_state_activity.h build/power-core.o | build
+build/test-sport-deck-host: tests/test_sport_deck_host.cpp $(CDS_HEADER) tests/dashboard_sdk/bmw_list.h src/plugins/sport_deck.cpp src/plugins/power_rpm_plot.h src/plugins/power_history.h src/plugins/sport_n57.h src/plugins/n57_dashboard_values.h src/plugins/hmi_state_activity.h build/power-core.o | build
 	$(CXX) -O2 -std=gnu++98 -Wall -Wextra -Werror -DPERF_LAB -Itests/dashboard_sdk $(INCLUDES) tests/test_sport_deck_host.cpp build/power-core.o -lm -o $@
 
 build/test-gauges-extended: tests/test_gauges_extended.c $(CORE) $(HEADERS) | build
@@ -248,7 +250,7 @@ build/test-boost-deck-n57: tests/test_boost_deck.cpp tests/dashboard_sdk/bmw_lis
 build/test-boost-rail-scale: tests/test_boost_rail_scale.cpp src/plugins/boost_rail_scale.h src/common/gauge_preferences.h build/boost-test-core.o $(HEADERS) | build
 	$(CXX) -O2 -std=gnu++98 -Wall -Wextra -Werror $(INCLUDES) tests/test_boost_rail_scale.cpp build/boost-test-core.o -lm -o $@
 
-N57_TESTS = build/test-boostdeck-assignments build/test-boost-deck-n57 build/test-boost-rail-scale build/test-n57 build/test-drive-frame build/test-gauge-coexistence build/test-shift-scale build/test-shift-window build/test-shift-deck-n57 build/test-shift-deck-smooth build/test-power-history build/test-power-rpm-plot build/test-sport-deck-host build/test-gauges-extended build/test-launch-deck-n57 build/test-xdrive-status
+N57_TESTS = build/test-boostdeck-assignments build/test-boost-deck-n57 build/test-boost-rail-scale build/test-n57 build/test-drive-frame build/test-gauge-coexistence build/test-shift-scale build/test-shift-window build/test-shift-deck-n57 build/test-shift-deck-smooth build/test-power-history build/test-power-rpm-plot build/test-sport-deck-host build/test-fullscreen-telemetry build/test-gauges-extended build/test-launch-deck-n57 build/test-xdrive-status
 
 test: test-n57-support
 
@@ -293,4 +295,12 @@ test-contributed: build/test-sport-deck build/test-sport-controls build/test-dpf
 	./build/test-dpf-capabilities
 	./build/test-dpf-regen
 
-test: test-contributed build/test-surface-stream
+SURFACE_NATIVE = ../fullscreen/native
+SURFACE_HEADERS = $(wildcard $(SURFACE_NATIVE)/src/*.h $(SURFACE_NATIVE)/generated/*.h)
+build/test-fullscreen-telemetry: $(SURFACE_NATIVE)/test_n57_telemetry.cpp $(SURFACE_NATIVE)/src/library.cpp $(SURFACE_HEADERS) $(CDS_HEADER) tests/dashboard_sdk/bmw_list.h src/plugins/boostdeck_assignments.h src/plugins/boost_rail_scale.h src/plugins/shift_window.h src/ipc/drive_frame.h src/common/n57.h build/gauge_core.o build/launch_timer.o | build
+	$(CXX) -O2 -std=gnu++98 -Wall -Wextra -Werror -fno-access-control -Itests/dashboard_sdk -I$(SURFACE_NATIVE)/generated -I$(SURFACE_NATIVE)/telemetry/ipc $(INCLUDES) $< build/gauge_core.o build/launch_timer.o -lm -o $@
+
+build/test-surface-themes: tests/test_surface_themes.c $(SURFACE_NATIVE)/src/surface_draw.c $(SURFACE_HEADERS) src/common/deck_theme.h | build
+	$(CC) $(CFLAGS) -I$(SURFACE_NATIVE)/src -I$(SURFACE_NATIVE)/generated -I$(SURFACE_NATIVE)/telemetry/ipc -Isrc/common -Isrc/ipc $(filter %.c,$^) -o $@
+
+test: test-contributed build/test-surface-stream build/test-surface-themes

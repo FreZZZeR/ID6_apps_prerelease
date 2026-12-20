@@ -12,10 +12,10 @@ enum surface_page {
 enum { surface_text_size = 36 };
 enum { surface_magic = 0x49443653 };
 enum { surface_sport_wide = 1, surface_sport_extended = 2 };
-enum { surface_bm3=40, surface_mg, surface_xdrive, surface_hybrid, surface_sport, surface_dpf, surface_appearance };
+enum { surface_bm3=40, surface_mg, surface_xdrive, surface_hybrid, surface_sport, surface_dpf, surface_appearance, surface_hud };
 
 static inline int companion_surface_page(unsigned page) {
-    return page>=surface_bm3 && page<=surface_appearance;
+    return page>=surface_bm3 && page<=surface_hud;
 }
 
 static inline int sport_control_visible(unsigned action, unsigned flags) {
@@ -42,6 +42,7 @@ struct surface_state {
     char status[96];
     uint16_t boost_level[9];
     uint8_t boost_signal[9];
+    /* For ShiftDeck only, reserved is the N57 warning RPM in hundreds and shift_target the upper RPM. */
     uint8_t boost_style, reserved, launch_run_state, warm_fahrenheit, road_has_scene;
 };
 

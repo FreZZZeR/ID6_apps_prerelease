@@ -203,7 +203,9 @@ static void test_hsfz_ok_never_binds(void)
     start(&l, "up", "127.0.0.1", port, DIAG_AUTO, DIAG_LOOP, 0);
     CHECK(diag_link_up(&l) == 1);
     CHECK(!diag_link_on_most(&l));
+    l.hsfz_fails = 4;
     CHECK(read_4201(&l, 500, reply) == 5);
+    CHECK(l.hsfz_fails == 0);
     CHECK(!memcmp(reply, REPLY_4201, 5));
     finish(&l);
     CHECK(exited_ok(server));
@@ -562,8 +564,8 @@ static void test_link_sigterm_during_request(void)
     close(err[0]); close(up[0]);
 }
 
-/* Once HSFZ has connected, losing it never moves the process to MOST. */
-static void test_hsfz_seen_never_most(void)
+/* Losing HSFZ after a successful connection can fall back to MOST. */
+static void test_hsfz_loss_falls_back_to_most(void)
 {
     struct diag_link l;
     unsigned port;
@@ -573,9 +575,26 @@ static void test_hsfz_seen_never_most(void)
     CHECK(diag_link_up(&l) == 1);
     diag_link_drop(&l);
     CHECK(exited_ok(server));
-    for (i = 0; i < 12; ++i) CHECK(diag_link_up(&l) == 0);
-    CHECK(l.hsfz_fails >= 10);
-    CHECK(!diag_link_on_most(&l));
+    CHECK(l.hsfz_fails == 1);
+    for (i = 0; i < 3; ++i) CHECK(diag_link_up(&l) == 0);
+    CHECK(diag_link_up(&l) == 1 && diag_link_on_most(&l));
+    CHECK(fake_most_binds > 0);
+    finish(&l);
+}
+
+static void test_oneshot_reconnect_stays_on_hsfz(void)
+{
+    struct diag_link l;
+    unsigned port;
+    int i;
+    pid_t server = hsfz_server(&port, 0, 0, 0, 0);
+    start(&l, "xdrive-control", "127.0.0.1", port, DIAG_AUTO, DIAG_ONESHOT, 0);
+    CHECK(diag_link_reserve_oneshot(&l));
+    CHECK(diag_link_up(&l) == 1 && !diag_link_on_most(&l));
+    diag_link_drop(&l);
+    CHECK(exited_ok(server));
+    for (i = 0; i < 6; ++i) CHECK(diag_link_up(&l) == 0);
+    CHECK(l.hsfz_fails == 6 && !diag_link_on_most(&l));
     CHECK(fake_most_binds == 0);
     finish(&l);
 }
@@ -1183,7 +1202,8 @@ int main(void)
     RUN(test_reply_cap);
     RUN(test_reply_over_cap);
     RUN(test_link_sigterm_during_request);
-    RUN(test_hsfz_seen_never_most);
+    RUN(test_hsfz_loss_falls_back_to_most);
+    RUN(test_oneshot_reconnect_stays_on_hsfz);
     RUN(test_opt_in_fallback_after_hsfz_disconnect);
     RUN(test_opt_in_fallback_after_real_io_failures);
     RUN(test_opt_in_hsfz_override_and_no_mid_batch_switch);

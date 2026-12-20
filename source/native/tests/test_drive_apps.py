@@ -433,6 +433,20 @@ class DriveAppsTest(unittest.TestCase):
         result = self.run_worker("xdrive-control", ["--drive-mode", "0"], [identified], targets=["29"])
         self.assertEqual(result, "Mode changes are unavailable for this DSC.\n")
 
+    def test_dsc10_reports_lmv1480_status(self):
+        identified = ("22f150", ["62f1500f1bd0"])
+        for qualifier, mode in (("20", "AWD"), ("28", "RWD")):
+            result = self.run_worker("xdrive-control", ["--status", "0"],
+                [identified, ("22f150", ["62f1500f1480"]),
+                 ("224002", ["62400209c4" + qualifier + "0f"])],
+                targets=["29", "19", "19"])
+            self.assertEqual(result, "Read-only profile. Transfer case reports " + mode + ".\n")
+        result = self.run_worker("xdrive-control", ["--status", "0"],
+            [identified, ("22f150", ["62f1500f2180"])], targets=["29", "19"])
+        self.assertIn("Transfer case 0F2180 detected", result)
+        result = self.run_worker("xdrive-control", ["--drive-mode", "0"], [identified], targets=["29"])
+        self.assertEqual(result, "Mode changes are unavailable for this DSC.\n")
+
     def test_xdrive_request_for_current_mode_stops_before_park_reads_or_write(self):
         result = self.run_worker("xdrive-control", ["--drive-mode", "0"], [
             ("22f150", ["62f1500f1860"]), ("22dbe1", ["62dbe100"]),
@@ -562,6 +576,20 @@ class DriveAppsTest(unittest.TestCase):
     @staticmethod
     def most_env():
         return dict(os.environ, ID6_FAKE_MOST="up")
+
+    def test_generic_gauges_can_use_most_with_aad_installed(self):
+        env = dict(self.most_env(), ID6_FAKE_AAD_INSTALLED="1")
+        for name, extra in (("boost-deck", ["--session"]), ("shift-deck", []),
+                            ("shift-deck", ["--speed-only"])):
+            with self.subTest(worker=name, extra=extra), telemetry_socket() as udp:
+                udp.settimeout(2)
+                result = subprocess.run(
+                    [BUILD/name, *extra, "--transport", "auto", "--cycles", "1",
+                     "--udp-port", str(udp.getsockname()[1])],
+                    env=env, capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("transport: MOST", result.stderr)
+                self.assertTrue(udp.recv(4096))
 
     def test_shiftdeck_most_fallback(self):
         with telemetry_socket() as udp:

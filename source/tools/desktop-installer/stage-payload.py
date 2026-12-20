@@ -3,13 +3,12 @@
 import argparse
 import json
 from fractions import Fraction
-from hashlib import md5, sha256
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 import re
 import shutil
 import sys
-import tarfile
 import xml.etree.ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
@@ -32,7 +31,6 @@ GROUPS = {
     "appearance": ("DeckAppearance",),
     "sportdeck": ("SportDeck",),
     "dpfdeck": ("DPFDeck",),
-    "wired-carplay": ("WiredCarPlay",),
 }
 GEOMETRY = re.compile(rb'(<property id=")(9|10|20|21)(" value=")(-?\d+)(")')
 COMPACT_PANELS = ((800, 480), (960, 480))
@@ -133,41 +131,24 @@ def candidate_apps(path, repo):
     return result
 
 
-def compact_entry_archive(data, width=800, height=480):
-    compact_width = content_width(width, height)
-    factor = Fraction(compact_width, content_width(1280, 480))
-    output = BytesIO()
-    with tarfile.open(fileobj=BytesIO(data)) as source:
-        members = source.getmembers()
-        files = {member.name: source.extractfile(member).read() for member in members if member.isfile()}
-        checksum = next(name for name in files if name.endswith("/MD5SUMS"))
-        root = checksum.split("/", 1)[0] + "/"
-        entries = [line.split("  ", 1) for line in files[checksum].decode().splitlines()]
-        for digest, path in entries:
-            if md5(files[root + path]).hexdigest() != digest:
-                raise ValueError(f"EntryNav2 member checksum mismatch: {root + path}")
-        for name, member in files.items():
-            if "/Plugins/" not in name:
-                continue
-            if name.endswith(".xml"):
-                files[name] = compact_xml(member, factor)
-                check_bounds(files[name], compact_width, name)
-            elif name.endswith("_ALL_Images.zip"):
-                files[name] = compact_images(member, factor)
-        files[checksum] = "".join(f"{md5(files[root + path]).hexdigest()}  {path}\n"
-                                 for _, path in entries).encode()
-        with tarfile.open(fileobj=output, mode="w", format=tarfile.USTAR_FORMAT) as target:
-            for member in members:
-                if member.isfile():
-                    contents = files[member.name]
-                    member.size = len(contents)
-                    target.addfile(member, BytesIO(contents))
-                else:
-                    target.addfile(member)
-    return output.getvalue()
+def require_n57_fullscreen(fullscreen):
+    # The 0.8.0 desktop installer always selects the full-screen companions on Evo.
+    if not fullscreen:
+        raise ValueError("--candidate requires --fullscreen from the matching N57 build")
+    sport = fullscreen / "ID6FullSportDeck/ID6FullSportDeck.xml"
+    if not sport.is_file() or ET.parse(sport).find(".//button[@action='160']") is None:
+        raise ValueError("Full-screen SportDeck lacks N57 recording controls")
+    # Reject accidental mixtures with stock release workers before changing the payload.
+    for name in ("ID6FullSportDeck/boostdeck-collector-qnx", "ID6LibraryLab/boostdeck-collector-qnx",
+                 "ID6LibraryLab/shift-deck-qnx", "ID6FullXDriveControl/xdrive-control-qnx"):
+        worker = fullscreen / name
+        if not worker.is_file() or b"--n57-sgbd\0" not in worker.read_bytes():
+            raise ValueError(f"Missing or incompatible N57 worker: {name}")
 
 
 def stage(repo, qnx_fileops, installer, candidate=None, fullscreen=None, entrynav=None):
+    if candidate:
+        require_n57_fullscreen(fullscreen)
     overrides = candidate_apps(candidate, repo) if candidate else {}
     payload = installer / "payload"
     layouts = payload / "layouts"
@@ -205,8 +186,6 @@ def stage(repo, qnx_fileops, installer, candidate=None, fullscreen=None, entryna
                 directory.mkdir(parents=True)
                 for name, data in files.items():
                     (directory / name).write_bytes(data)
-                if app == "WiredCarPlay":
-                    continue
                 preview_directory(directory)
                 xml = directory / f"{app}.xml"
                 image = directory / f"{app}_ALL_Images.zip"
@@ -228,15 +207,14 @@ def stage(repo, qnx_fileops, installer, candidate=None, fullscreen=None, entryna
             if archive:
                 archive.close()
     if fullscreen:
-        for directory in fullscreen.glob("ID6*"):
+        for directory in fullscreen.iterdir():
+            if not (directory.name.startswith("ID6") or directory.name == "HUDDeck"):
+                continue
             if not directory.is_dir() or not (directory / f"{directory.name}.manifest").is_file():
                 raise ValueError(f"Invalid full-screen plugin folder: {directory}")
             app = directory.name
             shutil.copytree(directory, payload / app, dirs_exist_ok=True)
             directory = payload / app
-            if app == "ID6FullSportDeck":
-                shutil.copyfile(payload / "SportDeck/boostdeck-collector-qnx",
-                                directory / "boostdeck-collector-qnx")
             if app == "ID6FullDeckAppearance":
                 for worker in ("deck-snow-qnx", "deck-accent-qnx"):
                     shutil.copyfile(payload / "DeckAppearance" / worker, directory / worker)
@@ -268,9 +246,10 @@ def stage(repo, qnx_fileops, installer, candidate=None, fullscreen=None, entryna
         digests = json.loads((entrynav / "SHA256.json").read_text())
         out = payload / "entrynav"
         out.mkdir(exist_ok=True)
+        # The desktop installer fits the verified archive to the measured panel.
         compact = out / "800x480"
-        compact.mkdir(exist_ok=True)
-        compact_digests = {}
+        if compact.exists():
+            shutil.rmtree(compact)
         for name, digest in digests.items():
             if not re.fullmatch(r"[a-z0-9-]+-[0-9]+\.[0-9]+\.[0-9]+(?:-(?:beta|test)\.[0-9]+)?-armhf\.tar", name):
                 raise ValueError(f"Unexpected EntryNav2 archive: {name}")
@@ -278,11 +257,6 @@ def stage(repo, qnx_fileops, installer, candidate=None, fullscreen=None, entryna
             if sha256(data).hexdigest() != digest:
                 raise ValueError(f"EntryNav2 checksum mismatch: {name}")
             (out / name).write_bytes(data)
-            if "-test." in name:
-                small = compact_entry_archive(data)
-                (compact / name).write_bytes(small)
-                compact_digests[name] = sha256(small).hexdigest()
-        (compact / "SHA256.json").write_text(json.dumps(compact_digests, indent=2) + "\n")
         shutil.copyfile(entrynav / "SHA256.json", out / "SHA256.json")
         profiles = entrynav / "profiles.json"
         if profiles.is_file():
@@ -298,7 +272,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repo", type=Path)
     parser.add_argument("qnx_fileops", type=Path)
-    parser.add_argument("--candidate", type=Path, help="verified N57 bundle to overlay on upstream apps")
+    parser.add_argument("--candidate", type=Path, help="verified N57 bundle (requires matching --fullscreen)")
     parser.add_argument("--fullscreen", type=Path, help="Full-screen bundle to stage for all supported panels")
     parser.add_argument("--entrynav", type=Path, help="Verified EntryNav2 archives and SHA256.json")
     args = parser.parse_args()

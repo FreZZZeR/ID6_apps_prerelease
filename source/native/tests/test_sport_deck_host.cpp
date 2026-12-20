@@ -223,6 +223,7 @@ int main() {
     assert(app.testState(100,1u,4u,0));feed(app,sender);
     fixture_now+=2100;feed(app,sender);
     assert(app.texts[112]=="REC | Recording N57 data");
+    assert(app.cds.empty()); // Subscription delay elapsed, but the N57 source remains exclusive.
     assert(read_history().at(10).kw>600); // Options did not prematurely replace the saved run.
     app.testState(100,1u,4u,1);feed(app,sender);
     app.testState(100,11u,23u,0); // MENU's actual visibility exit ends the recording.
@@ -327,6 +328,12 @@ int main() {
     app.testState(100,11u,23u,1);tick(app);assert(launches==rapid_launches+1);
     app.testState(100,1u,4u,1);tick(app);assert(launches==rapid_launches+2);
     app.onFinalize();assert(!child_alive);
+    /* An invalid pin must not fall back to an unverified CDS or gasoline source. */
+    selected_profile=-1;
+    assert(app.onInit());app.testEvent(100,true);tick(app);
+    assert(app.cds.empty() && !child_alive && app.texts[112]=="Invalid N57 profile");
+    assert(app.texts[50]=="--" && app.texts[54]=="-- RPM");
+    app.onFinalize();
     /* With no N57 pin the same old CSV remains reviewable without any collector.
      * Gasoline SportDeck keeps its original live readings and never records fake triples. */
     selected_profile=0;
@@ -339,6 +346,10 @@ int main() {
     assert(launches==before_review && save_calls==before_review_saves && saved_bytes()==legacy);
     app.testEvent(111,false);app.testEvent(100,true);tick(app,0);tick(app);
     assert(child_alive && launches==before_review+1);
+    app.testCds("engine.RPMSpeed","{\"RPMSpeed\":2400}");
+    app.testCds("engine.torque","{\"torque\":300}");
+    tick(app,1);
+    assert(app.texts[54]=="2400 RPM" && app.texts[51]=="300 Nm" && app.texts[50]=="101 hp");
     struct sport_frame gasoline;memset(&gasoline,0,sizeof gasoline);
     gasoline.sampled_ms=fixture_now;
     gasoline.valid=(1u<<SPORT_SIG_RPM)|(1u<<SPORT_SIG_TORQUE)|(1u<<SPORT_SIG_GFORCE);
@@ -355,8 +366,12 @@ int main() {
     app.testAction(161);tick(app);
     assert(save_calls==before_review_saves && saved_bytes()==legacy);
     tick(app,SPORT_STALE_MS);
+    assert(app.texts[54]=="2400 RPM" && app.texts[51]=="300 Nm"); // Fresh diagnostics took priority until stale.
+    app.testCds("engine.RPMSpeed","{}");
+    app.testCds("engine.torque","{}");
+    tick(app,1);
     assert(app.texts[50]=="--" && app.texts[54]=="-- RPM");
-    app.onFinalize();assert(!child_alive);
+    app.onFinalize();assert(!child_alive && app.cds.empty());
     close(sender);unlink(saved_path);
     puts("SportDeck actual class: preview/REC/OPTIONS/MENU PID lifecycle, typed maps, stale callbacks, coherent recording, save errors and Saved transitions OK");
 }

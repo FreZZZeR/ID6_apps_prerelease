@@ -25,8 +25,13 @@ int main(void) {
     const struct companion_page *page=companion_lookup(surface_sport,100);
     unsigned compact=0,wide=0,saved=0,recording=0,legacy=0;
     assert(page);
+    // HUD toggles still need their model ID alongside the SportDeck action field.
+    const struct companion_page *hud=companion_lookup(surface_hud,100);
+    assert(hud && hud->count);
+    assert(companion_buttons[hud->first].action==21 && companion_buttons[hud->first].model==51);
     for (unsigned i=0;i<page->count;++i) {
         const struct companion_button *button=&companion_buttons[page->first+i];
+        assert(button->model==0);
         if (sport_control_visible(button->action,surface_sport_wide | surface_sport_extended)) ++wide;
         if (sport_control_visible(button->action,surface_sport_extended)) {
             ++compact;

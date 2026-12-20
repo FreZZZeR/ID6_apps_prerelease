@@ -128,6 +128,9 @@ void PluginApp::addHandler(unsigned int state, unsigned int action, const Delega
 void PluginApp::addHandlerWithMap(unsigned int state, unsigned int event, const Delegate<bool, const Map<unsigned int, Variant>&>& d) {
     state_handlers[(unsigned long long)state << 32 | event]=d;
 }
+void PluginApp::cdsAddPropertyChangedEventHandler(BasicString<char>&, unsigned int,
+        const Delegate<bool, const BasicString<unsigned short>&>&) {}
+void PluginApp::cdsRemovePropertyChangedEventHandler(BasicString<char>&) {}
 void PluginApp::setProperty(unsigned int, unsigned int, const Parcel&) {}
 void PluginApp::triggerEvent(unsigned int) {}
 void PluginApp::triggerEvent(unsigned int, const Parcel&) {}

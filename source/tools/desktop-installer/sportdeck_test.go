@@ -22,8 +22,15 @@ func TestSportDeckReplacesPowerDeck(t *testing.T) {
 		t.Fatal("The retired menu is still in the installer")
 	}
 	workers := selection[0].executables()
-	if len(workers) != 2 || workers[0] != "sportdeck-collector-qnx" || workers[1] != "boostdeck-collector-qnx" {
+	if len(workers) == 0 || workers[0] != "sportdeck-collector-qnx" {
 		t.Fatal(workers)
+	}
+	layout, err := bundled.ReadFile("payload/SportDeck/SportDeck.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(layout, []byte(`action="160"`)) && (len(workers) != 2 || workers[1] != "boostdeck-collector-qnx") {
+		t.Fatal("Missing N57 recording worker", workers)
 	}
 }
 
@@ -55,7 +62,8 @@ func TestSportDeckInstallPreservesSavedMeasurement(t *testing.T) {
 	if _, err := install(shellFixture{dir: dir}, "169.254.21.3", panel{1280, 480}, false, selection...); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"SportDeck.manifest", "SportDeck.xml", "SportDeck_ALL_Images.zip", "libSportDeck.so", "sportdeck-collector-qnx", "boostdeck-collector-qnx"} {
+	files := []string{"SportDeck.manifest", "SportDeck.xml", "SportDeck_ALL_Images.zip", "libSportDeck.so"}
+	for _, name := range append(files, selection[0].executables()...) {
 		want, err := bundled.ReadFile("payload/SportDeck/" + name)
 		if err != nil {
 			t.Fatal(err)
@@ -121,6 +129,52 @@ func TestSportDeckInstallBacksUpOnlyLegacyPowerDeck(t *testing.T) {
 		got, err := os.ReadFile(path)
 		if err != nil || !bytes.Equal(got, want) {
 			t.Fatal("Unrelated updater or saved CSV changed", path, err)
+		}
+	}
+}
+
+func TestFullScreenSportDeckMigrationKeepsProfileAndOwnerSettings(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"n57-sgbd.txt":         "0F1F70\n",
+		"xdrive-owner-vin.txt": "test owner file\n",
+		"PowerDeck.last.csv":   "elapsed_ms,rpm,torque_nm,power_kw\n0,3000,500,157.079633\n",
+		"BoostDeck.rail-scale": "2000\n",
+		"BoostDeck.prefs":      "existing preferences",
+	}
+	for name, value := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	legacy := filepath.Join(dir, "Plugins", "PowerDeck")
+	if err := os.MkdirAll(legacy, 0755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := []byte(`<plugin><name>PowerDeck</name><config><dependencies><pluginAppConnector><id>121</id></pluginAppConnector></dependencies></config></plugin>`)
+	if err := os.WriteFile(filepath.Join(legacy, "PowerDeck.manifest"), manifest, 0644); err != nil {
+		t.Fatal(err)
+	}
+	requested, err := choose([]string{"SportDeck"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected, err := fullScreenSelection(requested)
+	if err != nil || len(selected) != 2 || !selected[0].runtimeOnly() || selected[1].name != "ID6FullSportDeck" {
+		t.Fatal(selected, err)
+	}
+	backup, err := installReplacing(shellFixture{dir: dir}, "169.254.21.3", panel{1280, 480}, false, true, selected...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, filepath.Base(backup), "old-PowerDeck", "PowerDeck.manifest"))
+	if err != nil || !bytes.Equal(got, manifest) {
+		t.Fatal("Missing PowerDeck backup", err)
+	}
+	for name, want := range files {
+		got, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || string(got) != want {
+			t.Fatal("Changed profile or measurement", name, err)
 		}
 	}
 }
